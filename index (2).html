@@ -1,0 +1,2214 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulasi Ujian Kompetensi Pajak (UKP) Tingkat B - FISSINDO</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #F4F7FA;
+      color: #0F172A;
+    }
+    /* Custom scrollbar for smooth UX */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #F1F5F9;
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94A3B8;
+    }
+    /* Print styling for PDF result export */
+    @media print {
+      .no-print {
+        display: none !important;
+      }
+      body {
+        background: #FFFFFF !important;
+      }
+      .print-break-avoid {
+        break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- Root Container -->
+  <div id="app" class="flex-1 flex flex-col"></div>
+
+  <!-- Modal Container (Klik area gelap di luar kartu untuk menutup pop-up) -->
+  <div id="modal-root" onclick="if (event.target === this) closeModal()" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4 no-print"></div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-root" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none no-print"></div>
+
+  <script>
+    // ============================================================================
+    // CONSTANTS & DEFAULT 100 QUESTIONS BANK (UKP TINGKAT B)
+    // ============================================================================
+    const EXAM_DURATION_SECONDS = 180 * 60; // 180 menit (3 jam)
+    const PASSING_GRADE = 65;
+
+    const STORAGE_KEYS = {
+      SESSION: 'ukp_b_active_session_v3',
+      HISTORY: 'ukp_b_exam_history_v3',
+      PARTICIPANT: 'ukp_b_participant_v3',
+      BANK: 'ukp_b_custom_bank_v3',
+      LOGO: 'ukp_b_custom_logo_v3'
+    };
+
+    const SUBJECT_ORDER = [
+      'PPh Badan',
+      'PPN dan SPT PPN',
+      'PPh Pot/Put',
+      'KUP, PPSP, PP',
+      'Akuntansi Perpajakan',
+      'PPh OP',
+      'PBB-P5L',
+      'Bea Meterai'
+    ];
+
+    const DEFAULT_QUESTIONS = [
+      {
+        id: 1,
+        subject: 'PPh Badan',
+        question: 'PT Nusantara Jaya merupakan Wajib Pajak Badan Dalam Negeri yang pada Tahun Pajak 2025 membukukan peredaran bruto sebesar Rp24.000.000.000 dengan Penghasilan Kena Pajak (PKP) sebesar Rp3.000.000.000. Berapakah PPh Badan terutang PT Nusantara Jaya dengan menerapkan fasilitas Pasal 31E UU PPh?',
+        options: { A: 'Rp330.000.000', B: 'Rp594.000.000', C: 'Rp660.000.000', D: 'Rp528.000.000' },
+        correct_option: 'B',
+        explanation: 'PKP mendapat fasilitas Pasal 31E = (Rp4,8 miliar / Rp24 miliar) x Rp3 miliar = Rp600.000.000. PPh fasilitas = 11% x Rp600.000.000 = Rp66.000.000. PKP tanpa fasilitas = Rp2.400.000.000 -> PPh = 22% x Rp2.400.000.000 = Rp528.000.000. Total PPh terutang = Rp66.000.000 + Rp528.000.000 = Rp594.000.000.'
+      },
+      {
+        id: 2,
+        subject: 'PPh Badan',
+        question: 'Pada Tahun Pajak 2025, PT Sentosa melaporkan laba komersial sebelum pajak sebesar Rp2.000.000.000. Dalam laporan laba rugi tersebut terdapat pendapatan bunga deposito sebesar Rp100.000.000, beban sanksi denda administrasi pajak sebesar Rp50.000.000, dan beban penyusutan komersial sebesar Rp120.000.000 (sedangkan penyusutan fiskal sebesar Rp150.000.000). Berapakah Penghasilan Kena Pajak PT Sentosa setelah rekonsiliasi fiskal?',
+        options: { A: 'Rp1.920.000.000', B: 'Rp2.020.000.000', C: 'Rp1.980.000.000', D: 'Rp2.120.000.000' },
+        correct_option: 'A',
+        explanation: 'Laba komersial Rp2.000.000.000 - koreksi negatif bunga deposito final Rp100.000.000 + koreksi positif sanksi pajak Rp50.000.000 - koreksi negatif selisih penyusutan fiskal lebih besar Rp30.000.000 = Rp1.920.000.000.'
+      },
+      {
+        id: 3,
+        subject: 'PPh Pot/Put',
+        question: 'Bapak Andi adalah seorang direktur di PT Mega Karya yang tidak memiliki penyertaan modal pada perusahaan tersebut. Rata-rata penghasilan bruto Bapak Andi dalam 12 bulan terakhir adalah Rp110.000.000 per bulan. Perusahaan memberikan fasilitas kendaraan dinas yang dapat digunakan secara penuh oleh Bapak Andi. Bagaimanakah perlakuan PPh Pasal 21 atas fasilitas kendaraan tersebut sesuai ketentuan natura dan kenikmatan yang berlaku?',
+        options: { A: 'Dikecualikan seluruhnya dari objek PPh Pasal 21 karena tidak memiliki penyertaan modal.', B: 'Merupakan objek PPh Pasal 21 atas seluruh nilai kenikmatannya.', C: 'Menjadi objek PPh Pasal 21 hanya sebesar 50% dari biaya penyusutan dan pemeliharaan kendaraan.', D: 'Dikenakan PPh Final sebesar 10% dari nilai sewa pasar kendaraan.' },
+        correct_option: 'B',
+        explanation: 'Sesuai PMK 66/2023, fasilitas kendaraan dikecualikan dari objek PPh hanya jika pegawai tidak memiliki penyertaan modal DAN rata-rata penghasilan bruto 12 bulan terakhir <= Rp100.000.000/bulan. Karena penghasilan Rp110.000.000/bulan, seluruh nilai kenikmatan menjadi objek PPh Pasal 21.'
+      },
+      {
+        id: 4,
+        subject: 'PPh Pot/Put',
+        question: 'Pada bulan Maret 2026, PT Maju Bersama (PKP) membayar sewa gudang sebesar Rp200.000.000 dan sewa forklift sebesar Rp50.000.000 (keduanya belum termasuk PPN) kepada PT Karya Logistik (PKP). Berapakah total PPh pemotongan yang wajib dipotong oleh PT Maju Bersama atas kedua transaksi tersebut?',
+        options: { A: 'Rp5.000.000', B: 'Rp20.000.000', C: 'Rp21.000.000', D: 'Rp25.000.000' },
+        correct_option: 'C',
+        explanation: 'Sewa gudang (tanah/bangunan) dikenakan PPh Pasal 4 ayat (2) Final 10% x Rp200.000.000 = Rp20.000.000. Sewa forklift (harta selain tanah/bangunan) dikenakan PPh Pasal 23 2% x Rp50.000.000 = Rp1.000.000. Total pemotongan = Rp21.000.000.'
+      },
+      {
+        id: 5,
+        subject: 'PPN dan SPT PPN',
+        question: 'PT Prima Niaga (PKP) menerima Faktur Pajak Masukan atas pembelian bahan baku yang diterbitkan tertanggal 15 Januari 2026. Karena kendala administrasi internal, Faktur Pajak tersebut belum dikreditkan pada SPT Masa PPN Januari 2026. Kapankah batas paling lambat Pajak Masukan tersebut dapat dikreditkan tanpa melalui mekanisme pembetulan SPT Masa PPN?',
+        options: { A: 'Masa Pajak Maret 2026', B: 'Masa Pajak April 2026', C: 'Masa Pajak Mei 2026', D: 'Masa Pajak Desember 2026' },
+        correct_option: 'B',
+        explanation: 'Berdasarkan Pasal 9 ayat (9) UU PPN, Pajak Masukan yang belum dikreditkan pada Masa Pajak yang sama dapat dikreditkan pada Masa Pajak berikutnya paling lama 3 Masa Pajak setelah berakhirnya Masa Pajak saat Faktur Pajak dibuat (Januari + 3 bulan = Masa Pajak April 2026).'
+      },
+      {
+        id: 6,
+        subject: 'PPN dan SPT PPN',
+        question: 'PT Agro Makmur (PKP) melakukan dua jenis penyerahan BKP strategis, yaitu penyerahan pertama mendapat fasilitas PPN Tidak Dipungut dan penyerahan kedua mendapat fasilitas Dibebaskan dari Pengenaan PPN. Bagaimanakah perlakuan Pajak Masukan yang terkait langsung dengan masing-masing penyerahan tersebut?',
+        options: { A: 'Keduanya dapat dikreditkan.', B: 'Keduanya tidak dapat dikreditkan.', C: 'Penyerahan pertama dapat dikreditkan, penyerahan kedua tidak dapat dikreditkan.', D: 'Penyerahan pertama tidak dapat dikreditkan, penyerahan kedua dapat dikreditkan.' },
+        correct_option: 'C',
+        explanation: 'Sesuai Pasal 16B UU PPN, Pajak Masukan atas perolehan BKP/JKP yang penyerahannya mendapat fasilitas PPN Tidak Dipungut dapat dikreditkan, sedangkan yang mendapat fasilitas Dibebaskan dari PPN tidak dapat dikreditkan.'
+      },
+      {
+        id: 7,
+        subject: 'KUP, PPSP, PP',
+        question: 'PT Cakra Buana menerima SKPKB sebesar Rp500.000.000. Dalam pembahasan akhir hasil pemeriksaan, PT Cakra Buana hanya menyetujui sebesar Rp100.000.000 dan melunasinya sebelum mengajukan keberatan. Keputusan Keberatan kemudian mengabulkan sebagian sehingga pajak terutang menjadi Rp350.000.000, dan perusahaan memutuskan tidak mengajukan banding. Berapakah sanksi denda Pasal 25 ayat (9) UU KUP (sesuai UU HPP) yang dikenakan?',
+        options: { A: 'Rp75.000.000', B: 'Rp105.000.000', C: 'Rp125.000.000', D: 'Rp150.000.000' },
+        correct_option: 'A',
+        explanation: 'Sesuai UU HPP, sanksi denda keberatan Pasal 25 ayat (9) adalah 30% dari jumlah pajak berdasarkan keputusan keberatan dikurangi pajak yang telah dibayar sebelum keberatan: 30% x (Rp350.000.000 - Rp100.000.000) = 30% x Rp250.000.000 = Rp75.000.000.'
+      },
+      {
+        id: 8,
+        subject: 'PBB-P5L',
+        question: 'PT Rimba Lestari mengelola objek pajak PBB sektor Perhutanan (PBB-P5L) dengan total Nilai Jual Objek Pajak (NJOP) sebesar Rp10.000.000.000 dan NJOPTKP sebesar Rp12.000.000. Berapakah PBB-P5L terutang untuk tahun pajak tersebut?',
+        options: { A: 'Rp9.988.000', B: 'Rp19.976.000', C: 'Rp20.000.000', D: 'Rp49.940.000' },
+        correct_option: 'B',
+        explanation: 'NJOPKP = Rp10.000.000.000 - Rp12.000.000 = Rp9.988.000.000. Untuk sektor Perhutanan (P3), NJKP adalah 40%. PBB terutang = 0,5% x 40% x Rp9.988.000.000 = Rp19.976.000.'
+      },
+      {
+        id: 9,
+        subject: 'PPh OP',
+        question: 'Tuan Budi dan Nyonya Sari adalah pasangan suami-istri dengan 2 orang anak yang memilih status perpajakan Memilih Terpisah (MT). Pada tahun 2025, penghasilan neto Tuan Budi sebesar Rp300.000.000 dan penghasilan neto Nyonya Sari sebesar Rp200.000.000. Bagaimanakah mekanisme penghitungan PPh terutang masing-masing dalam SPT Tahunan PPh Orang Pribadi?',
+        options: { A: 'Dihitung sendiri-sendiri dengan PTKP masing-masing TK/0.', B: 'Digabung dengan PTKP K/2 lalu seluruhnya ditanggung suami.', C: 'Digabung dengan PTKP K/I/2 lalu dibagi proporsional.', D: 'Penghasilan istri bersifat final sehingga tidak digabung dengan penghasilan suami.' },
+        correct_option: 'C',
+        explanation: 'Untuk status PH atau MT, penghasilan neto suami dan istri digabungkan, dikurangi PTKP gabungan (K/I/2), dihitung PPh terutang gabungan, lalu dibagi secara proporsional sesuai perbandingan penghasilan neto masing-masing.'
+      },
+      {
+        id: 10,
+        subject: 'Bea Meterai',
+        question: 'Tuan Hendra menandatangani surat perjanjian utang-piutang senilai Rp500.000.000 bersama rekan bisnisnya di Singapura pada tanggal 10 Februari 2026. Pada tanggal 15 Agustus 2026, dokumen perjanjian tersebut dibawa dan digunakan sebagai alat bukti di pengadilan di Jakarta. Kapankah saat terutang Bea Meterai atas dokumen tersebut?',
+        options: { A: 'Saat dokumen ditandatangani pada 10 Februari 2026.', B: 'Saat dokumen digunakan di Indonesia pada 15 Agustus 2026.', C: 'Tidak terutang Bea Meterai karena dibuat di luar negeri.', D: 'Pada akhir tahun pajak 2026.' },
+        correct_option: 'B',
+        explanation: 'Berdasarkan Pasal 8 ayat (1) huruf e UU Nomor 10 Tahun 2020 tentang Bea Meterai, dokumen yang dibuat di luar negeri terutang Bea Meterai pada saat dokumen tersebut digunakan di Indonesia (15 Agustus 2026).'
+      },
+      {
+        id: 11,
+        subject: 'Akuntansi Perpajakan',
+        question: 'Pada akhir Tahun Pajak 2025, PT Karya Utama menghitung PPh Badan terutang sebesar Rp450.000.000. Selama tahun berjalan, perusahaan telah mencatat Uang Muka PPh Pasal 22 sebesar Rp50.000.000, Uang Muka PPh Pasal 23 sebesar Rp75.000.000, dan Uang Muka PPh Pasal 25 sebesar Rp240.000.000. Berapakah saldo Utang PPh Pasal 29 yang harus dicatat di sisi kredit pada jurnal penyesuaian akhir tahun?',
+        options: { A: 'Rp85.000.000', B: 'Rp125.000.000', C: 'Rp210.000.000', D: 'Rp365.000.000' },
+        correct_option: 'A',
+        explanation: 'Total kredit pajak (uang muka PPh) = Rp50.000.000 + Rp75.000.000 + Rp240.000.000 = Rp365.000.000. Utang PPh Pasal 29 = Rp450.000.000 - Rp365.000.000 = Rp85.000.000 (dicatat di sisi kredit).'
+      },
+      {
+        id: 12,
+        subject: 'PPh Badan',
+        question: 'PT Sinar Abadi (peredaran bruto di atas Rp50 miliar) mencatat rugi fiskal tahun 2020 sebesar Rp1.200.000.000. Data laba/rugi fiskal tahun berikutnya adalah: 2021 laba Rp200.000.000; 2022 rugi Rp300.000.000; 2023 laba Rp400.000.000; 2024 laba Rp250.000.000; 2025 laba Rp150.000.000; dan 2026 laba Rp500.000.000. Berapakah Penghasilan Kena Pajak (PKP) PT Sinar Abadi pada Tahun Pajak 2026?',
+        options: { A: 'Rp0', B: 'Rp200.000.000', C: 'Rp300.000.000', D: 'Rp500.000.000' },
+        correct_option: 'B',
+        explanation: 'Rugi 2020 (Rp1,2M) dapat dikompensasikan s.d. 2025 (5 tahun): terpakai di 2021 (Rp200jt), 2023 (Rp400jt), 2024 (Rp250jt), 2025 (Rp150jt) = Rp1M; sisa Rp200jt hangus. Rugi 2022 (Rp300jt) berlaku s.d. 2027 dan dikompensasikan penuh ke laba 2026: PKP 2026 = Rp500.000.000 - Rp300.000.000 = Rp200.000.000.'
+      },
+      {
+        id: 13,
+        subject: 'PPh Badan',
+        question: 'PT Karya Mandiri membeli mesin produksi yang termasuk aset tetap Kelompok 2 (masa manfaat 8 tahun) pada tanggal 10 Juli 2025 seharga Rp400.000.000 dan langsung digunakan pada bulan tersebut. Perusahaan menggunakan metode saldo menurun untuk penyusutan fiskal. Berapakah beban penyusutan fiskal mesin tersebut pada Tahun Pajak 2026?',
+        options: { A: 'Rp50.000.000', B: 'Rp75.000.000', C: 'Rp87.500.000', D: 'Rp100.000.000' },
+        correct_option: 'C',
+        explanation: 'Tarif saldo menurun Kelompok 2 = 25%. Penyusutan 2025 (Juli-Des = 6 bulan) = 6/12 x 25% x Rp400.000.000 = Rp50.000.000. Nilai sisa buku fiskal awal 2026 = Rp350.000.000. Penyusutan 2026 = 25% x Rp350.000.000 = Rp87.500.000.'
+      },
+      {
+        id: 14,
+        subject: 'PPh Pot/Put',
+        question: 'Pada bulan Februari 2026, PT Prima Konsultan membayar honorarium jasa hukum sebesar Rp150.000.000 secara sekaligus kepada Tuan Aditya, seorang pengacara independen (Wajib Pajak Orang Pribadi ber-NPWP). Berapakah PPh Pasal 21 yang wajib dipotong oleh PT Prima Konsultan atas pembayaran tersebut sesuai ketentuan yang berlaku?',
+        options: { A: 'Rp3.750.000', B: 'Rp5.250.000', C: 'Rp7.500.000', D: 'Rp16.500.000' },
+        correct_option: 'B',
+        explanation: 'Sesuai PMK 168/2023 untuk Bukan Pegawai, DPP = 50% x Rp150.000.000 = Rp75.000.000, lalu dikalikan tarif Pasal 17 UU PPh: (5% x Rp60.000.000) + (15% x Rp15.000.000) = Rp3.000.000 + Rp2.250.000 = Rp5.250.000.'
+      },
+      {
+        id: 15,
+        subject: 'PPh Pot/Put',
+        question: 'PT Global Tekstil yang memiliki Angka Pengenal Importir (API) mengimpor mesin produksi (kategori barang umum) dari Jepang dengan nilai CIF sebesar USD 100.000 dan Bea Masuk sebesar 10% dari nilai CIF. Kurs Menteri Keuangan pada saat penyetoran adalah Rp16.000/USD, sedangkan kurs tengah BI adalah Rp16.200/USD. Berapakah PPh Pasal 22 Impor yang harus dibayar?',
+        options: { A: 'Rp40.000.000', B: 'Rp44.000.000', C: 'Rp44.550.000', D: 'Rp132.000.000' },
+        correct_option: 'B',
+        explanation: 'Menggunakan Kurs KMK (Rp16.000/USD): CIF = Rp1.600.000.000, Bea Masuk 10% = Rp160.000.000, sehingga Nilai Impor = Rp1.760.000.000. Tarif PPh 22 Impor pemegang API (barang umum) = 2,5%. PPh 22 = 2,5% x Rp1.760.000.000 = Rp44.000.000.'
+      },
+      {
+        id: 16,
+        subject: 'PPN dan SPT PPN',
+        question: 'PT Sejahtera (PKP) menjual dua aset bekas operasional perusahaannya pada tahun 2026: (1) satu unit truk logistik yang Pajak Masukannya dahulu dapat dikreditkan, dan (2) satu unit mobil sedan operasional direksi yang Pajak Masukannya dahulu tidak dapat dikreditkan. Bagaimanakah perlakuan PPN Pasal 16D atas penjualan kedua aset tersebut?',
+        options: { A: 'Keduanya terutang PPN Pasal 16D.', B: 'Keduanya tidak terutang PPN Pasal 16D.', C: 'Penjualan truk terutang PPN, sedangkan penjualan sedan tidak terutang PPN.', D: 'Penjualan truk tidak terutang PPN, sedangkan penjualan sedan terutang PPN.' },
+        correct_option: 'C',
+        explanation: 'Berdasarkan Pasal 16D UU PPN, penyerahan aktiva yang menurut tujuan semula tidak untuk diperjualbelikan dikenai PPN, kecuali atas perolehan aktiva yang Pajak Masukannya tidak dapat dikreditkan sesuai Pasal 9 ayat (8) huruf b dan c (seperti sedan).'
+      },
+      {
+        id: 17,
+        subject: 'KUP, PPSP, PP',
+        question: 'PT Makmur menerima SKPKB dan tidak melunasinya hingga melewati batas jatuh tempo. DJP kemudian menyampaikan Surat Teguran kepada perusahaan. Apabila PT Makmur tetap tidak melunasi utang pajaknya, kapankah paling cepat Surat Paksa diterbitkan dan berapa lama batas waktu pelunasan sebelum diterbitkan Surat Perintah Melaksanakan Penyitaan (SPMP)?',
+        options: { A: 'Setelah 7 hari sejak Surat Teguran, dan 14 hari sejak Surat Paksa.', B: 'Setelah 14 hari sejak Surat Teguran, dan 7 hari sejak Surat Paksa.', C: 'Setelah 21 hari sejak Surat Teguran, dan 2 x 24 jam sejak Surat Paksa.', D: 'Setelah 30 hari sejak Surat Teguran, dan 3 x 24 jam sejak Surat Paksa.' },
+        correct_option: 'C',
+        explanation: 'Sesuai UU PPSP, Surat Paksa diterbitkan setelah lewat 21 hari sejak tanggal Surat Teguran. Jika utang pajak tetap tidak dilunasi dalam waktu 2 x 24 jam setelah Surat Paksa diberitahukan, Pejabat menerbitkan SPMP.'
+      },
+      {
+        id: 18,
+        subject: 'PBB-P5L',
+        question: 'PT Lautan Biru (objek PBB-P5L sektor Perikanan) menyampaikan SPOP yang menghasilkan PBB terutang sebesar Rp80.000.000. Berdasarkan hasil pemeriksaan DJP, diketahui PBB yang seharusnya terutang adalah Rp120.000.000 sehingga diterbitkan SKP PBB. Berapakah jumlah pajak yang masih harus dibayar dalam SKP PBB tersebut termasuk denda administrasinya?',
+        options: { A: 'Rp40.000.000', B: 'Rp50.000.000', C: 'Rp120.000.000', D: 'Rp150.000.000' },
+        correct_option: 'B',
+        explanation: 'Sesuai Pasal 10 ayat (3) UU PBB, SKP PBB atas selisih kurang bayar dikenai denda administrasi sebesar 25% dari selisih pajak terutang. Selisih = Rp120.000.000 - Rp80.000.000 = Rp40.000.000; denda 25% = Rp10.000.000. Total = Rp50.000.000.'
+      },
+      {
+        id: 19,
+        subject: 'PPh OP',
+        question: 'Dokter Rina (status kawin dengan 1 anak) menjalankan praktik mandiri di Jakarta dengan peredaran bruto tahun 2025 sebesar Rp1.200.000.000. Suaminya tidak berpenghasilan dan dibuktikan dengan surat keterangan resmi dari pemerintah daerah. Jika ia menggunakan NPPN (tarif norma dokter 50%), berapakah PPh terutang Dokter Rina untuk Tahun Pajak 2025?',
+        options: { A: 'Rp105.100.000', B: 'Rp107.800.000', C: 'Rp106.450.000', D: 'Rp124.000.000' },
+        correct_option: 'A',
+        explanation: 'Penghasilan neto = 50% x Rp1.200.000.000 = Rp600.000.000. Karena suami tidak berpenghasilan (ada surat keterangan resmi), PTKP Dokter Rina adalah K/1 = Rp63.000.000. PKP = Rp537.000.000. PPh = (5% x Rp60jt) + (15% x Rp190jt) + (25% x Rp250jt) + (30% x Rp37jt) = Rp3jt + Rp28,5jt + Rp62,5jt + Rp11,1jt = Rp105.100.000.'
+      },
+      {
+        id: 20,
+        subject: 'Bea Meterai',
+        question: 'Tuan Deni menerima empat dokumen berikut pada bulan Maret 2026. Berdasarkan UU Nomor 10 Tahun 2020 tentang Bea Meterai, dokumen manakah yang terutang Bea Meterai sebesar Rp10.000?',
+        options: { A: 'Ijazah kelulusan sarjana dari universitas swasta.', B: 'Kuitansi pembayaran gaji pegawai senilai Rp15.000.000.', C: 'Kuitansi pembayaran jasa konsultasi senilai Rp6.500.000.', D: 'Tanda terima barang internal gudang perusahaan.' },
+        correct_option: 'C',
+        explanation: 'Dokumen pernyataan penerimaan uang dengan nominal lebih dari Rp5.000.000 terutang Bea Meterai Rp10.000, sedangkan ijazah, tanda terima gaji/hubungan kerja, dan dokumen intern perusahaan dikecualikan dari objek Bea Meterai.'
+      },
+      {
+        id: 21,
+        subject: 'Akuntansi Perpajakan',
+        question: 'PT Alfa (PKP) menerima tagihan jasa manajemen dari PT Beta (PKP) sebesar Rp50.000.000 belum termasuk PPN sebesar Rp5.500.000. Pembayaran dilakukan secara tunai melalui transfer bank dengan memotong PPh Pasal 23 sebesar 2%. Bagaimanakah jurnal yang tepat untuk dicatat oleh PT Alfa?',
+        options: { A: 'Debit Beban Jasa Manajemen Rp50.000.000, Debit PPN Masukan Rp5.500.000; Kredit Utang PPh Pasal 23 Rp1.000.000, Kredit Kas/Bank Rp54.500.000.', B: 'Debit Beban Jasa Manajemen Rp50.000.000, Debit PPN Masukan Rp5.500.000; Kredit Uang Muka PPh Pasal 23 Rp1.000.000, Kredit Kas/Bank Rp54.500.000.', C: 'Debit Beban Jasa Manajemen Rp55.500.000; Kredit Utang PPh Pasal 23 Rp1.110.000, Kredit Kas/Bank Rp54.390.000.', D: 'Debit Beban Jasa Manajemen Rp50.000.000, Debit PPN Keluaran Rp5.500.000; Kredit Utang PPh Pasal 23 Rp1.000.000, Kredit Kas/Bank Rp54.500.000.' },
+        correct_option: 'A',
+        explanation: 'Sebagai pemotong PPh Pasal 23, PT Alfa mencatat PPh 23 yang dipotong (2% x Rp50.000.000 = Rp1.000.000) sebagai kewajiban (Utang PPh Pasal 23 di sisi kredit), sementara PPN yang dibayar dicatat sebagai PPN Masukan di sisi debit.'
+      },
+      {
+        id: 22,
+        subject: 'Akuntansi Perpajakan',
+        question: 'PT Niaga Jaya (perusahaan dagang non-lembaga keuangan) membentuk Cadangan Kerugian Piutang sebesar Rp80.000.000 pada akhir tahun berdasarkan estimasi umur piutang sesuai standar akuntansi komersial. Bagaimanakah perlakuan fiskal atas beban cadangan kerugian piutang tersebut dalam rekonsiliasi fiskal?',
+        options: { A: 'Dapat dibebankan penuh secara fiskal tanpa koreksi.', B: 'Dilakukan koreksi fiskal positif sebesar Rp80.000.000 karena pembentukan dana cadangan bukan merupakan biaya fiskal bagi perusahaan dagang.', C: 'Dilakukan koreksi fiskal negatif sebesar Rp80.000.000.', D: 'Dapat dibebankan maksimal 50% dari nilai cadangan.' },
+        correct_option: 'B',
+        explanation: 'Sesuai Pasal 9 ayat (1) huruf c UU PPh, pembentukan dana cadangan tidak boleh dikurangkan dari penghasilan bruto kecuali untuk jenis usaha tertentu (bank, lembaga keuangan tertentu, asuransi, penjaminan, pertambangan/kehutanan). Bagi perusahaan dagang dilakukan koreksi fiskal positif penuh.'
+      },
+      {
+        id: 23,
+        subject: 'Akuntansi Perpajakan',
+        question: 'Yayasan Pendidikan Cendekia (organisasi nirlaba di bidang pendidikan) memperoleh sisa lebih sebesar Rp500.000.000 pada Tahun Pajak 2025. Agar sisa lebih tersebut dikecualikan dari objek PPh sesuai Pasal 4 ayat (3) huruf m UU PPh dan PMK 68/2020, dalam jangka waktu paling lama berapa tahun sisa lebih tersebut harus ditanamkan kembali dalam bentuk pembangunan atau pengadaan sarana dan prasarana pendidikan?',
+        options: { A: '2 tahun sejak diperolehnya sisa lebih tersebut.', B: '3 tahun sejak diperolehnya sisa lebih tersebut.', C: '4 tahun sejak diperolehnya sisa lebih tersebut.', D: '5 tahun sejak diperolehnya sisa lebih tersebut.' },
+        correct_option: 'C',
+        explanation: 'Berdasarkan Pasal 4 ayat (3) huruf m UU PPh dan PMK 68/PMK.03/2020, sisa lebih lembaga pendidikan/litbang nirlaba dikecualikan dari objek pajak apabila ditanamkan kembali dalam bentuk sarana dan prasarana paling lama 4 tahun sejak diperolehnya sisa lebih tersebut.'
+      },
+      {
+        id: 24,
+        subject: 'PPh Badan',
+        question: 'PT Bintang (peredaran bruto di atas Rp50 miliar) membukukan penghasilan neto fiskal Tahun Pajak 2025 sebesar Rp2.000.000.000, yang di dalamnya termasuk keuntungan penjualan mesin bekas (penghasilan tidak teratur) sebesar Rp400.000.000. Kredit pajak tahun 2025 terdiri dari PPh Pasal 22 Rp22.000.000 dan PPh Pasal 23 Rp30.000.000. Berapakah angsuran PPh Pasal 25 per bulan untuk Tahun Pajak 2026?',
+        options: { A: 'Rp25.000.000', B: 'Rp32.333.333', C: 'Rp29.333.333', D: 'Rp36.666.667' },
+        correct_option: 'A',
+        explanation: 'Dasar penghitungan PPh 25 adalah penghasilan teratur = Rp2.000.000.000 - Rp400.000.000 = Rp1.600.000.000. PPh terutang (22%) = Rp352.000.000. Dikurangi kredit pajak (Rp22jt + Rp30jt = Rp52jt) = Rp300.000.000. Angsuran PPh 25 per bulan = Rp300.000.000 / 12 = Rp25.000.000.'
+      },
+      {
+        id: 25,
+        subject: 'PPh Badan',
+        question: 'PT Induk (Wajib Pajak Badan Dalam Negeri) menerima dividen sebesar Rp300.000.000 dari PT Anak (Wajib Pajak Badan Dalam Negeri) dengan kepemilikan saham sebesar 10%. Berdasarkan UU PPh s.t.d.t.d. UU HPP, bagaimanakah perlakuan PPh atas dividen tersebut?',
+        options: { A: 'Dikenakan PPh Pasal 23 sebesar 15% karena kepemilikan saham di bawah 25%.', B: 'Dikecualikan dari objek PPh hanya apabila seluruh dividen tersebut diinvestasikan kembali di Indonesia minimal selama 3 tahun.', C: 'Dikecualikan dari objek PPh tanpa syarat minimal kepemilikan saham maupun syarat penginvestasian kembali.', D: 'Dikenakan PPh Final sebesar 10%.' },
+        correct_option: 'C',
+        explanation: 'Pasca UU Cipta Kerja dan UU HPP (Pasal 4 ayat (3) huruf f UU PPh), dividen yang berasal dari dalam negeri yang diterima oleh Wajib Pajak Badan Dalam Negeri dikecualikan dari objek PPh tanpa syarat minimal kepemilikan saham maupun syarat investasi.'
+      },
+      {
+        id: 26,
+        subject: 'PPh Badan',
+        question: 'PT Baru Maju (berbentuk Perseroan Terbatas) terdaftar sebagai Wajib Pajak sejak Tahun Pajak 2022. Peredaran bruto perusahaan selalu di bawah Rp4,8 miliar setiap tahun dan sejak awal memilih memanfaatkan skema PPh Final UMKM 0,5% sesuai PP Nomor 55 Tahun 2022. Mulai Tahun Pajak berapakah PT Baru Maju wajib menghitung PPh Badannya menggunakan tarif umum Pasal 17 UU PPh?',
+        options: { A: 'Tahun Pajak 2024', B: 'Tahun Pajak 2025', C: 'Tahun Pajak 2026', D: 'Tahun Pajak 2029' },
+        correct_option: 'B',
+        explanation: 'Batas jangka waktu PPh Final UMKM 0,5% bagi Wajib Pajak Badan berbentuk Perseroan Terbatas (PT) adalah paling lama 3 Tahun Pajak (2022, 2023, dan 2024). Maka mulai Tahun Pajak 2025 wajib menggunakan tarif umum Pasal 17.'
+      },
+      {
+        id: 27,
+        subject: 'PPh Pot/Put',
+        question: 'Tuan Budi (pegawai tetap, status TK/0) bekerja penuh sepanjang tahun 2025 di PT Sentra dengan gaji Rp10.000.000 per bulan dan membayar iuran pensiun sendiri sebesar Rp200.000 per bulan. Selama Masa Pajak Januari s.d. November 2025, total PPh Pasal 21 yang telah dipotong dengan skema Tarif Efektif Bulanan (TER) adalah Rp2.200.000. Berapakah PPh Pasal 21 yang harus dipotong pada Masa Pajak Desember 2025?',
+        options: { A: 'Rp680.000', B: 'Rp800.000', C: 'Rp2.880.000', D: 'Rp200.000' },
+        correct_option: 'A',
+        explanation: 'Bruto setahun = Rp120.000.000; Biaya jabatan = Rp6.000.000; Iuran pensiun = Rp2.400.000 -> Neto setahun = Rp111.600.000. PKP = Rp111.600.000 - Rp54.000.000 = Rp57.600.000. PPh 21 setahun = 5% x Rp57.600.000 = Rp2.880.000. PPh 21 Desember = Rp2.880.000 - Rp2.200.000 = Rp680.000.'
+      },
+      {
+        id: 28,
+        subject: 'PPh Pot/Put',
+        question: 'Pada tahun 2026, Tuan Dodi mengalami pemutusan hubungan kerja dan menerima uang pesangon yang dibayarkan secara sekaligus sebesar Rp180.000.000. Berapakah PPh Pasal 21 Final yang wajib dipotong oleh pemberi kerja atas pembayaran pesangon tersebut?',
+        options: { A: 'Rp9.000.000', B: 'Rp14.500.000', C: 'Rp19.500.000', D: 'Rp27.000.000' },
+        correct_option: 'B',
+        explanation: 'Tarif PPh 21 Final pesangon sekaligus (PP 68/2009): 0% x Rp50.000.000 = Rp0; 5% x Rp50.000.000 = Rp2.500.000; 15% x Rp80.000.000 = Rp12.000.000. Total PPh 21 Final = Rp14.500.000.'
+      },
+      {
+        id: 29,
+        subject: 'PPh Pot/Put',
+        question: 'PT Karya Konstruksi (memiliki Sertifikat Badan Usaha/SBU kualifikasi kecil) menerima pembayaran termin jasa pelaksanaan konstruksi gedung sebesar Rp1.000.000.000 (tidak termasuk PPN) dari PT Properti Jaya. Sesuai PP Nomor 9 Tahun 2022, berapakah PPh Pasal 4 ayat (2) yang wajib dipotong oleh PT Properti Jaya?',
+        options: { A: 'Rp17.500.000', B: 'Rp20.000.000', C: 'Rp26.500.000', D: 'Rp40.000.000' },
+        correct_option: 'A',
+        explanation: 'Sesuai PP Nomor 9 Tahun 2022, tarif PPh Final jasa pekerjaan konstruksi oleh penyedia jasa berkualifikasi kecil adalah 1,75%. PPh Final = 1,75% x Rp1.000.000.000 = Rp17.500.000.'
+      },
+      {
+        id: 30,
+        subject: 'PPh Pot/Put',
+        question: 'PT Nusantara membayar royalti atas penggunaan merek dagang sebesar Rp200.000.000 kepada Alpha Ltd., sebuah perusahaan yang berdomisili di negara mitra P3B Indonesia (tarif royalti dalam P3B sebesar 10%). Namun, hingga batas waktu pelaporan, Alpha Ltd. tidak menyerahkan Surat Keterangan Domisili (Form DGT) yang sah. Berapakah PPh Pasal 26 yang wajib dipotong oleh PT Nusantara?',
+        options: { A: 'Rp20.000.000', B: 'Rp30.000.000', C: 'Rp40.000.000', D: 'Rp0' },
+        correct_option: 'C',
+        explanation: 'Tanpa SKD/Form DGT yang sah, manfaat tarif P3B (10%) tidak dapat diterapkan sehingga berlaku tarif umum Pasal 26 UU PPh sebesar 20%: 20% x Rp200.000.000 = Rp40.000.000.'
+      },
+      {
+        id: 31,
+        subject: 'PPN dan SPT PPN',
+        question: 'PT Sukses (PKP) membangun sendiri sebuah gudang permanen seluas 250 m² untuk kegiatan usaha distribusi Barang Kena Pajak dengan menggunakan jasa tukang harian. Sesuai PMK Nomor 61/PMK.03/2022 tentang PPN atas Kegiatan Membangun Sendiri (KMS), bagaimanakah perlakuan pengkreditan Pajak Masukan atas kegiatan tersebut?',
+        options: { A: 'PPN KMS yang disetor dengan SSP dapat dikreditkan sepanjang berhubungan langsung dengan kegiatan usaha, sedangkan PPN Masukan atas pembelian bahan bangunan untuk KMS tidak dapat dikreditkan.', B: 'Baik PPN KMS maupun PPN Masukan atas pembelian bahan bangunan dapat dikreditkan seluruhnya.', C: 'Baik PPN KMS maupun PPN Masukan atas pembelian bahan bangunan tidak dapat dikreditkan.', D: 'Hanya PPN Masukan atas pembelian bahan bangunan yang dapat dikreditkan.' },
+        correct_option: 'A',
+        explanation: 'Sesuai PMK 61/2022, PPN KMS yang dibayar sendiri melalui SSP dapat dikreditkan sepanjang memenuhi ketentuan pengkreditan (berhubungan langsung dengan kegiatan usaha PKP), sedangkan PPN Masukan atas perolehan BKP/JKP untuk KMS tidak dapat dikreditkan.'
+      },
+      {
+        id: 32,
+        subject: 'PPN dan SPT PPN',
+        question: 'PT Digital (PKP) memanfaatkan jasa konsultasi perangkat lunak dari sebuah perusahaan di Jepang yang hasilnya digunakan untuk operasional PT Digital di Indonesia. Bagaimanakah kewajiban penyetoran dan pengkreditan PPN atas pemanfaatan JKP dari luar Daerah Pabean tersebut?',
+        options: { A: 'Tidak terutang PPN karena penyedia jasa berada di luar negeri.', B: 'PT Digital wajib menyetor sendiri PPN terutang menggunakan SSP paling lambat tanggal 15 bulan berikutnya setelah saat terutang, dan SSP tersebut dapat dikreditkan sebagai Pajak Masukan.', C: 'PT Digital wajib menyetor sendiri PPN terutang paling lambat akhir bulan berikutnya, namun SSP tidak dapat dikreditkan.', D: 'PPN dipungut oleh perusahaan Jepang menggunakan Faktur Pajak.' },
+        correct_option: 'B',
+        explanation: 'Pemanfaatan JKP dari luar Daerah Pabean di dalam Daerah Pabean terutang PPN yang wajib disetor sendiri oleh pihak yang memanfaatkan menggunakan SSP paling lambat tanggal 15 bulan berikutnya, dan SSP tersebut dipersamakan dengan Faktur Pajak sehingga dapat dikreditkan.'
+      },
+      {
+        id: 33,
+        subject: 'PPN dan SPT PPN',
+        question: 'PT Solusi (PKP) menyerahkan peralatan kantor senilai Rp15.000.000 (belum termasuk PPN) kepada Dinas Kesehatan Daerah (Instansi Pemerintah). Berapakah kode transaksi Faktur Pajak yang wajib digunakan oleh PT Solusi dan siapakah pihak yang memungut serta menyetorkan PPN-nya?',
+        options: { A: 'Kode transaksi 01, dan PPN dipungut serta disetorkan oleh PT Solusi.', B: 'Kode transaksi 02, dan PPN dipungut serta disetorkan oleh Instansi Pemerintah selaku Pemungut PPN.', C: 'Kode transaksi 03, dan PPN dipungut serta disetorkan oleh Instansi Pemerintah.', D: 'Kode transaksi 07, dan PPN tidak dipungut.' },
+        correct_option: 'B',
+        explanation: 'Penyerahan kepada Instansi Pemerintah dengan nilai pembayaran lebih dari Rp2.000.000 (tidak termasuk PPN) dipungut dan disetor oleh Instansi Pemerintah selaku Pemungut PPN dengan menggunakan kode transaksi Faktur Pajak 02.'
+      },
+      {
+        id: 34,
+        subject: 'PPN dan SPT PPN',
+        question: 'Pada Januari 2026, PT Mitra (PKP) menjual BKP kepada PT Sentosa (PKP) dan telah menerbitkan Faktur Pajak. Pada Maret 2026, sebagian BKP yang rusak dikembalikan oleh PT Sentosa disertai penerbitan Nota Retur. Bagaimanakah perlakuan Nota Retur tersebut dalam SPT Masa PPN kedua perusahaan?',
+        options: { A: 'Mengurangi Pajak Keluaran PT Mitra dan mengurangi Pajak Masukan PT Sentosa pada SPT Masa PPN Masa Pajak Maret 2026.', B: 'Wajib melakukan pembetulan SPT Masa PPN Masa Pajak Januari 2026 oleh kedua belah pihak.', C: 'Hanya mengurangi Pajak Keluaran PT Mitra pada Masa Pajak Maret 2026 tanpa mengubah SPT PT Sentosa.', D: 'Faktur Pajak Januari 2026 wajib dibatalkan seluruhnya.' },
+        correct_option: 'A',
+        explanation: 'Sesuai PMK 65/PMK.03/2010, Nota Retur dilaporkan pada Masa Pajak saat Nota Retur dibuat (Maret 2026) sebagai pengurang Pajak Keluaran penjual (PT Mitra) dan pengurang Pajak Masukan pembeli (PT Sentosa), tanpa perlu pembetulan SPT Masa Januari.'
+      },
+      {
+        id: 35,
+        subject: 'KUP, PPSP, PP',
+        question: 'PT Surya menerima SKPKB sebesar Rp400.000.000. Dalam pembahasan akhir hasil pemeriksaan, PT Surya menyetujui sebesar Rp100.000.000 dan telah melunasinya sebelum mengajukan keberatan. Keberatan ditolak sehingga PT Surya mengajukan banding ke Pengadilan Pajak. Putusan Banding mengabulkan sebagian sehingga pajak terutang menjadi Rp250.000.000. Berapakah sanksi administrasi berupa denda Pasal 27 ayat (5d) UU KUP (sesuai UU HPP)?',
+        options: { A: 'Rp45.000.000', B: 'Rp90.000.000', C: 'Rp150.000.000', D: 'Rp250.000.000' },
+        correct_option: 'B',
+        explanation: 'Sesuai UU HPP, sanksi denda banding Pasal 27 ayat (5d) adalah 60% dari jumlah pajak berdasarkan Putusan Banding dikurangi pajak yang telah dibayar sebelum keberatan: 60% x (Rp250.000.000 - Rp100.000.000) = 60% x Rp150.000.000 = Rp90.000.000.'
+      },
+      {
+        id: 36,
+        subject: 'KUP, PPSP, PP',
+        question: 'Berdasarkan Pasal 28 ayat (11) UU KUP, buku, catatan, dan dokumen yang menjadi dasar pembukuan atau pencatatan serta dokumen lain termasuk hasil pengolahan data dari pembukuan yang dikelola secara elektronik wajib disimpan di Indonesia selama berapa tahun?',
+        options: { A: '5 tahun', B: '7 tahun', C: '10 tahun', D: '15 tahun' },
+        correct_option: 'C',
+        explanation: 'Pasal 28 ayat (11) UU KUP mewajibkan penyimpanan buku, catatan, dan dokumen dasar pembukuan/pencatatan di Indonesia selama 10 tahun.'
+      },
+      {
+        id: 37,
+        subject: 'KUP, PPSP, PP',
+        question: 'Berdasarkan ketentuan pengembalian pendahuluan kelebihan pembayaran pajak bagi Wajib Pajak Persyaratan Tertentu (Pasal 17D UU KUP jo. PMK 39/2018 s.t.d.t.d. PMK 209/2021), berapakah batas maksimal jumlah lebih bayar SPT Tahunan PPh Badan agar dapat memanfaatkan fasilitas tersebut dan berapa lama jangka waktu penerbitan SKPPKP-nya?',
+        options: { A: 'Paling banyak Rp100.000.000 dengan jangka waktu penerbitan SKPPKP paling lama 1 bulan sejak permohonan diterima lengkap.', B: 'Paling banyak Rp100.000.000 dengan jangka waktu penerbitan SKPPKP paling lama 15 hari kerja sejak permohonan diterima lengkap.', C: 'Paling banyak Rp1.000.000.000 dengan jangka waktu penerbitan SKPPKP paling lama 1 bulan sejak permohonan diterima lengkap.', D: 'Paling banyak Rp5.000.000.000 dengan jangka waktu penerbitan SKPPKP paling lama 3 bulan sejak permohonan diterima lengkap.' },
+        correct_option: 'A',
+        explanation: 'Untuk WP Badan persyaratan tertentu (Pasal 17D UU KUP), batas maksimal lebih bayar SPT Tahunan PPh Badan adalah Rp100.000.000 dan SKPPKP diterbitkan paling lama 1 bulan sejak permohonan diterima lengkap (15 hari kerja berlaku untuk WP OP).'
+      },
+      {
+        id: 38,
+        subject: 'PBB-P5L',
+        question: 'PT Tambang Jaya menerima SPPT PBB-P5L dan merasa nilai NJOP yang ditetapkan tidak sesuai dengan kondisi riil di lapangan. Berdasarkan UU PBB, berapakah batas waktu paling lambat pengajuan surat keberatan PBB sejak tanggal diterimanya SPPT, dan berapa lama jangka waktu maksimal DJP untuk menerbitkan keputusan atas keberatan tersebut?',
+        options: { A: '1 bulan sejak diterimanya SPPT, dan keputusan diterbitkan paling lama 6 bulan.', B: '3 bulan sejak diterimanya SPPT, dan keputusan diterbitkan paling lama 12 bulan sejak surat keberatan diterima.', C: '6 bulan sejak diterimanya SPPT, dan keputusan diterbitkan paling lama 12 bulan sejak surat keberatan diterima.', D: '3 bulan sejak diterimanya SPPT, dan keputusan diterbitkan paling lama 6 bulan sejak surat keberatan diterima.' },
+        correct_option: 'B',
+        explanation: 'Berdasarkan Pasal 15 dan Pasal 16 UU PBB, keberatan diajukan paling lama 3 bulan sejak diterimanya SPPT/SKP PBB, dan DJP wajib memberi keputusan paling lama 12 bulan sejak surat keberatan diterima.'
+      },
+      {
+        id: 39,
+        subject: 'PPh OP',
+        question: 'Tuan Hendra menjalankan usaha dagang perorangan dan memilih menggunakan skema PPh Final UMKM 0,5% sesuai UU HPP dan PP Nomor 55 Tahun 2022. Total peredaran bruto usaha Tuan Hendra sepanjang Tahun Pajak 2025 adalah sebesar Rp1.100.000.000. Berapakah total PPh Final yang terutang atas usaha Tuan Hendra selama Tahun Pajak 2025?',
+        options: { A: 'Rp3.000.000', B: 'Rp5.500.000', C: 'Rp2.500.000', D: 'Rp6.000.000' },
+        correct_option: 'A',
+        explanation: 'Bagi WP OP UMKM, bagian peredaran bruto sampai dengan Rp500.000.000 dalam satu tahun pajak tidak dikenai PPh. Bagian kena pajak = Rp1.100.000.000 - Rp500.000.000 = Rp600.000.000. PPh Final = 0,5% x Rp600.000.000 = Rp3.000.000.'
+      },
+      {
+        id: 40,
+        subject: 'Bea Meterai',
+        question: 'PT Abadi menandatangani surat perjanjian jual beli di dalam negeri yang seharusnya terutang Bea Meterai sebesar Rp10.000, namun dokumen tersebut tidak dibubuhi meterai pada saat terutang. Apabila perusahaan kemudian melakukan Pemeteraian Kemudian sesuai UU Nomor 10 Tahun 2020 tentang Bea Meterai, berapakah total jumlah yang wajib dibayar?',
+        options: { A: 'Rp10.000', B: 'Rp20.000', C: 'Rp30.000', D: 'Rp110.000' },
+        correct_option: 'B',
+        explanation: 'Berdasarkan Pasal 18 UU Nomor 10 Tahun 2020, Pemeteraian Kemudian atas dokumen yang tidak/kurang dibayar Bea Meterainya dikenai Bea Meterai yang terutang (Rp10.000) ditambah sanksi administrasi sebesar 100% (Rp10.000) = Rp20.000.'
+      },
+      {
+        id: 41,
+        subject: 'Akuntansi Perpajakan',
+        question: 'PT Harmoni membayar gaji bruto karyawan untuk Masa Pajak Mei 2026 sebesar Rp100.000.000. Atas pembayaran tersebut, perusahaan memotong PPh Pasal 21 sebesar Rp4.500.000 dan iuran pensiun bagian karyawan sebesar Rp2.000.000, sedangkan sisanya dibayarkan melalui transfer bank. Bagaimanakah jurnal yang tepat dicatat oleh PT Harmoni pada saat pembayaran gaji?',
+        options: { A: 'Debit Beban Gaji Rp100.000.000; Kredit Utang PPh Pasal 21 Rp4.500.000, Kredit Utang Iuran Pensiun Rp2.000.000, Kredit Kas/Bank Rp93.500.000.', B: 'Debit Beban Gaji Rp93.500.000, Debit Beban PPh 21 Rp4.500.000, Debit Beban Pensiun Rp2.000.000; Kredit Kas/Bank Rp100.000.000.', C: 'Debit Beban Gaji Rp100.000.000; Kredit Uang Muka PPh Pasal 21 Rp4.500.000, Kredit Utang Iuran Pensiun Rp2.000.000, Kredit Kas/Bank Rp93.500.000.', D: 'Debit Beban Gaji Rp95.500.000; Kredit Utang Iuran Pensiun Rp2.000.000, Kredit Kas/Bank Rp93.500.000.' },
+        correct_option: 'A',
+        explanation: 'Beban gaji dicatat sebesar nilai bruto (Rp100.000.000 di debit), sementara potongan PPh Pasal 21 (Rp4.500.000) dan iuran pensiun karyawan (Rp2.000.000) yang belum disetor dicatat sebagai kewajiban (Utang) di sisi kredit, dan kas keluar sebesar Rp93.500.000.'
+      },
+      {
+        id: 42,
+        subject: 'PPh Badan',
+        question: 'PT Global Mandiri (Wajib Pajak Badan Dalam Negeri dengan peredaran bruto di atas Rp50 miliar) pada Tahun Pajak 2025 memperoleh penghasilan neto dari dalam negeri sebesar Rp3.000.000.000 dan penghasilan neto dari cabang usaha di Negara X sebesar Rp1.000.000.000. Pajak yang telah dibayar di Negara X atas penghasilan cabang tersebut sebesar Rp250.000.000. Berapakah batas maksimum Kredit Pajak Luar Negeri (PPh Pasal 24) yang dapat dikreditkan pada SPT Tahunan PPh Badan 2025?',
+        options: { A: 'Rp200.000.000', B: 'Rp220.000.000', C: 'Rp250.000.000', D: 'Rp880.000.000' },
+        correct_option: 'B',
+        explanation: 'Total PKP = Rp4.000.000.000; PPh Badan terutang (22%) = Rp880.000.000. Batas maksimum PPh Pasal 24 = (Rp1.000.000.000 / Rp4.000.000.000) x Rp880.000.000 = Rp220.000.000. Dipilih nilai terendah antara pajak luar negeri yang dibayar (Rp250jt) dan batas maksimum (Rp220jt), yaitu Rp220.000.000.'
+      },
+      {
+        id: 43,
+        subject: 'PPh Badan',
+        question: 'Pada Tahun Pajak 2025, PT Maju Jaya mengeluarkan biaya jamuan tamu (entertainment) sebesar Rp120.000.000 yang seluruhnya berkaitan langsung dengan kegiatan mendapatkan, menagih, dan memelihara penghasilan (3M). Namun, perusahaan hanya melampirkan daftar nominatif pada SPT Tahunan untuk biaya sebesar Rp75.000.000, sedangkan sisanya Rp45.000.000 tidak dilengkapi daftar nominatif. Bagaimanakah perlakuan fiskal atas biaya tersebut dalam rekonsiliasi fiskal?',
+        options: { A: 'Seluruhnya Rp120.000.000 dapat dibebankan tanpa koreksi fiskal.', B: 'Dilakukan koreksi fiskal positif sebesar Rp120.000.000 karena biaya entertainment tidak dapat dikurangkan.', C: 'Dilakukan koreksi fiskal positif sebesar Rp45.000.000 karena biaya entertainment tanpa daftar nominatif tidak dapat dikurangkan secara fiskal.', D: 'Dilakukan koreksi fiskal negatif sebesar Rp75.000.000.' },
+        correct_option: 'C',
+        explanation: 'Sesuai SE-27/PJ.22/1986, biaya entertainment dapat dikurangkan secara fiskal hanya apabila berkaitan dengan 3M dan dilengkapi daftar nominatif yang dilampirkan di SPT Tahunan. Biaya Rp45.000.000 tanpa daftar nominatif dikoreksi fiskal positif.'
+      },
+      {
+        id: 44,
+        subject: 'PPh OP',
+        question: 'Tuan Arman (status kawin, istri tidak bekerja) menanggung sepenuhnya 3 orang anak kandung dan 1 orang ibu mertua yang tinggal bersamanya. Pada Tahun Pajak 2025, penghasilan neto fiskal Tuan Arman dari usaha bebas yang menggunakan pembukuan adalah sebesar Rp152.000.000. Berapakah PPh terutang Tuan Arman untuk Tahun Pajak 2025?',
+        options: { A: 'Rp5.325.000', B: 'Rp6.000.000', C: 'Rp7.500.000', D: 'Rp4.000.000' },
+        correct_option: 'B',
+        explanation: 'Jumlah tanggungan maksimal untuk PTKP adalah 3 orang -> status K/3 = Rp72.000.000. PKP = Rp152.000.000 - Rp72.000.000 = Rp80.000.000. PPh terutang = (5% x Rp60.000.000) + (15% x Rp20.000.000) = Rp3.000.000 + Rp3.000.000 = Rp6.000.000.'
+      },
+      {
+        id: 45,
+        subject: 'PPh Pot/Put',
+        question: 'Tuan Eko bekerja sebagai pegawai tidak tetap (tenaga kerja lepas) pada PT Karya Konstruksi dengan upah harian sebesar Rp600.000 per hari yang dibayarkan secara harian. Selama bulan April 2026, Tuan Eko bekerja selama 10 hari. Sesuai ketentuan PP Nomor 58 Tahun 2023 dan PMK Nomor 168 Tahun 2023, berapakah total PPh Pasal 21 yang wajib dipotong atas upah Tuan Eko selama 10 hari kerja tersebut?',
+        options: { A: 'Rp0', B: 'Rp30.000', C: 'Rp75.000', D: 'Rp300.000' },
+        correct_option: 'B',
+        explanation: 'Sesuai TER Harian (PP 58/2023), untuk penghasilan bruto harian di atas Rp450.000 s.d. Rp2.500.000 dikenai tarif 0,5%. PPh 21 per hari = 0,5% x Rp600.000 = Rp3.000. Selama 10 hari = 10 x Rp3.000 = Rp30.000.'
+      },
+      {
+        id: 46,
+        subject: 'PPh Pot/Put',
+        question: 'PT Media Kreasi menyelenggarakan kompetisi desain logo berhadiah uang tunai sebesar Rp50.000.000 yang dimenangkan oleh PT Desain Prima (Wajib Pajak Badan Dalam Negeri ber-NPWP), serta undian berhadiah uang tunai sebesar Rp40.000.000 yang dimenangkan oleh PT Sukses Abadi (Wajib Pajak Badan Dalam Negeri ber-NPWP). Berapakah total PPh yang wajib dipotong oleh PT Media Kreasi atas kedua hadiah tersebut?',
+        options: { A: 'Rp13.500.000', B: 'Rp17.500.000', C: 'Rp22.500.000', D: 'Rp10.000.000' },
+        correct_option: 'B',
+        explanation: 'Hadiah penghargaan/kompetisi kepada WP Badan dikenai PPh Pasal 23 15% x Rp50.000.000 = Rp7.500.000. Hadiah undian dikenai PPh Pasal 4 ayat (2) Final 25% x Rp40.000.000 = Rp10.000.000. Total = Rp17.500.000.'
+      },
+      {
+        id: 47,
+        subject: 'PPN dan SPT PPN',
+        question: 'CV Berkah (belum dikukuhkan sebagai PKP) melakukan penyerahan Barang Kena Pajak di dalam Daerah Pabean dengan tahun buku Januari s.d. Desember. Pada tanggal 12 Agustus 2026, akumulasi peredaran bruto BKP CV Berkah sejak Januari 2026 mencapai Rp5.100.000.000. Sesuai ketentuan PMK Nomor 164 Tahun 2023, kapankah batas waktu paling lambat CV Berkah wajib melaporkan usahanya untuk dikukuhkan sebagai Pengusaha Kena Pajak (PKP)?',
+        options: { A: 'Paling lambat tanggal 31 Agustus 2026.', B: 'Paling lambat tanggal 30 September 2026.', C: 'Paling lambat akhir Tahun Buku 2026, yaitu tanggal 31 Desember 2026.', D: 'Paling lambat 14 hari sejak tanggal 12 Agustus 2026.' },
+        correct_option: 'C',
+        explanation: 'Berdasarkan PMK Nomor 164 Tahun 2023, pengusaha yang peredaran brutonya melebihi batas pengusaha kecil (Rp4,8 miliar) dalam suatu tahun buku wajib melaporkan usahanya untuk dikukuhkan sebagai PKP paling lambat akhir tahun buku yang bersangkutan (31 Desember 2026).'
+      },
+      {
+        id: 48,
+        subject: 'KUP, PPSP, PP',
+        question: 'PT Jaya Abadi menerima pelaksanaan Surat Perintah Melaksanakan Penyitaan (SPMP) dari Jurusita Pajak dan menilai bahwa prosedur penagihan pajak tersebut tidak sesuai dengan ketentuan perundang-undangan. Apabila PT Jaya Abadi hendak mengajukan Gugatan ke Pengadilan Pajak atas pelaksanaan penagihan pajak tersebut, berapakah batas waktu paling lambat pengajuan Gugatan sejak tanggal pelaksanaan penagihan?',
+        options: { A: '14 hari sejak tanggal pelaksanaan penagihan.', B: '30 hari sejak tanggal pelaksanaan penagihan.', C: '3 bulan sejak tanggal pelaksanaan penagihan.', D: '7 hari sejak tanggal pelaksanaan penagihan.' },
+        correct_option: 'A',
+        explanation: 'Sesuai Pasal 40 ayat (2) UU Pengadilan Pajak, jangka waktu pengajuan Gugatan terhadap pelaksanaan penagihan pajak adalah 14 hari sejak tanggal pelaksanaan penagihan.'
+      },
+      {
+        id: 49,
+        subject: 'PBB-P5L',
+        question: 'Berdasarkan Undang-Undang Pajak Bumi dan Bangunan (UU PBB) yang berlaku untuk sektor PBB-P5L, kapankah saat yang menentukan pajak terutang, serta berapa lama batas waktu jatuh tempo pelunasan atas SPPT PBB dan SKP PBB sejak tanggal diterimanya oleh Wajib Pajak?',
+        options: { A: 'Keadaan objek pajak pada 1 Januari; jatuh tempo SPPT 6 bulan dan SKP PBB 1 bulan sejak diterima.', B: 'Keadaan objek pajak pada 31 Desember; jatuh tempo SPPT 6 bulan dan SKP PBB 3 bulan sejak diterima.', C: 'Keadaan objek pajak pada 1 Januari; jatuh tempo SPPT 1 bulan dan SKP PBB 1 bulan sejak diterima.', D: 'Keadaan objek pajak pada saat pendaftaran; jatuh tempo SPPT 3 bulan dan SKP PBB 1 bulan sejak diterima.' },
+        correct_option: 'A',
+        explanation: 'Sesuai Pasal 8 dan Pasal 11 UU PBB, saat yang menentukan pajak terutang adalah keadaan objek pajak pada tanggal 1 Januari, dengan jatuh tempo pelunasan SPPT paling lama 6 bulan dan SKP PBB paling lama 1 bulan sejak tanggal diterimanya oleh Wajib Pajak.'
+      },
+      {
+        id: 50,
+        subject: 'Bea Meterai',
+        question: 'PT Angkasa dan PT Samudra menandatangani surat perjanjian kerja sama pengangkutan barang yang dibuat dalam 2 (dua) rangkap asli, di mana masing-masing perusahaan memegang 1 (satu) rangkap asli. Berdasarkan Pasal 9 UU Nomor 10 Tahun 2020 tentang Bea Meterai, siapakah pihak yang terutang Bea Meterai atas dokumen perjanjian tersebut?',
+        options: { A: 'Hanya pihak yang pertama kali menandatangani perjanjian.', B: 'Masing-masing pihak (PT Angkasa dan PT Samudra) terutang Bea Meterai atas rangkap dokumen yang diterimanya.', C: 'Hanya PT Angkasa selaku pihak penyedia jasa pengangkutan.', D: 'Hanya salah satu rangkap yang wajib dibubuhi meterai, rangkap lainnya dibebaskan.' },
+        correct_option: 'B',
+        explanation: 'Berdasarkan Pasal 9 ayat (2) UU Nomor 10 Tahun 2020, untuk dokumen yang dibuat oleh 2 pihak atau lebih, masing-masing pihak terutang Bea Meterai atas dokumen yang diterimanya.'
+      },
+      {
+        id: 51,
+        subject: 'PPh Badan',
+        question: 'PT Nusantara berdiri berdasarkan akta pendirian notaris tanggal 10 Januari 2026 di Jakarta, memperoleh pengesahan Kemenkumham pada 20 Januari 2026, dan baru mulai beroperasi secara komersial pada 1 Mei 2026. Kapankah kewajiban pajak subjektif PT Nusantara dimulai?',
+        options: { A: '10 Januari 2026', B: '20 Januari 2026', C: '1 Mei 2026', D: '1 Januari 2026' },
+        correct_option: 'A',
+        explanation: 'Berdasarkan Pasal 2A ayat (2) UU PPh, kewajiban pajak subjektif badan dalam negeri dimulai pada saat badan tersebut didirikan atau bertempat kedudukan di Indonesia (tanggal akta pendirian 10 Januari 2026).'
+      },
+      {
+        id: 52,
+        subject: 'PPh Badan',
+        question: 'Berdasarkan Pasal 2 ayat (3) huruf b UU PPh, unit tertentu dari badan pemerintah dikecualikan dari Subjek Pajak Badan apabila memenuhi seluruh kriteria kumulatif berikut, kecuali...',
+        options: { A: 'Pembentukannya berdasarkan ketentuan peraturan perundang-undangan.', B: 'Pembiayaannya bersumber dari APBN atau APBD.', C: 'Penerimaannya dimasukkan dalam anggaran Pemerintah Pusat atau Pemerintah Daerah.', D: 'Seluruh transaksinya tidak memungut imbalan atau retribusi dari masyarakat.' },
+        correct_option: 'D',
+        explanation: 'Empat syarat kumulatif pengecualian unit badan pemerintah adalah: dibentuk berdasarkan peraturan perundang-undangan, pembiayaan dari APBN/APBD, penerimaan masuk kas negara/daerah, dan pembukuannya diperiksa oleh aparat pengawasan fungsional negara.'
+      },
+      {
+        id: 53,
+        subject: 'PPh Badan',
+        question: 'Alpha Corp. (berkedudukan di Singapura) memiliki Bentuk Usaha Tetap (BUT) di Indonesia yang bergerak di bidang penjualan alat berat. Pada tahun 2026, Alpha Corp. menjual alat berat jenis yang sama secara langsung kepada pembeli di Surabaya tanpa melalui BUT di Indonesia. Berdasarkan Pasal 5 ayat (1) huruf b UU PPh (force of attraction rule), penghasilan dari penjualan langsung tersebut...',
+        options: { A: 'Bukan merupakan objek pajak di Indonesia karena transaksi dilakukan langsung oleh kantor pusat.', B: 'Menjadi objek pajak BUT di Indonesia karena berasal dari kegiatan usaha yang sejenis dengan BUT.', C: 'Dikenakan PPh Pasal 26 sebesar 20% oleh pembeli di Surabaya.', D: 'Dikecualikan dari objek pajak sepanjang sudah dipajaki di Singapura.' },
+        correct_option: 'B',
+        explanation: 'Berdasarkan asas force of attraction (Pasal 5 ayat (1) huruf b UU PPh), penghasilan kantor pusat dari usaha atau kegiatan, penjualan barang, atau pemberian jasa di Indonesia yang sejenis dengan yang dijalankan BUT di Indonesia ditarik menjadi penghasilan objek pajak BUT.'
+      },
+      {
+        id: 54,
+        subject: 'PPh Badan',
+        question: 'Berdasarkan Pasal 10 ayat (6) UU PPh, metode penilaian pemakaian persediaan untuk penghitungan Harga Pokok Penjualan (HPP) yang diperbolehkan secara fiskal adalah...',
+        options: { A: 'Metode rata-rata (average) atau metode masuk terakhir keluar pertama (LIFO).', B: 'Metode rata-rata (average) atau metode masuk pertama keluar pertama (FIFO).', C: 'Metode identifikasi khusus atau metode nilai realisasi bersih (NRV).', D: 'Metode FIFO, LIFO, atau rata-rata sepanjang diterapkan secara taat asas.' },
+        correct_option: 'B',
+        explanation: 'UU PPh hanya memperbolehkan penilaian pemakaian persediaan berdasarkan harga perolehan dengan metode rata-rata (average) atau FIFO secara taat asas. Metode LIFO tidak diperkenankan.'
+      },
+      {
+        id: 55,
+        subject: 'PPh Badan',
+        question: 'PT Induk menjual sebidang tanah (nilai buku fiskal Rp800.000.000) kepada PT Anak (memiliki hubungan istimewa) dengan harga kesepakatan Rp1.000.000.000. Pada saat transaksi, harga pasar wajar tanah tersebut adalah Rp1.500.000.000. Berapakah keuntungan pengalihan harta secara fiskal bagi PT Induk?',
+        options: { A: 'Rp200.000.000', B: 'Rp500.000.000', C: 'Rp700.000.000', D: 'Rp1.500.000.000' },
+        correct_option: 'C',
+        explanation: 'Sesuai Pasal 10 ayat (1) UU PPh, transaksi pengalihan harta yang dipengaruhi hubungan istimewa dinilai berdasarkan jumlah yang seharusnya diterima (harga pasar wajar). Keuntungan fiskal = Rp1.500.000.000 - Rp800.000.000 = Rp700.000.000.'
+      },
+      {
+        id: 56,
+        subject: 'PPh Badan',
+        question: 'Pada tanggal 1 April 2025, PT Digital membeli lisensi perangkat lunak (aset tak berwujud Kelompok 1, masa manfaat 4 tahun) seharga Rp200.000.000 dan langsung digunakan pada bulan tersebut. Apabila perusahaan menggunakan metode garis lurus untuk amortisasi fiskal, berapakah beban amortisasi fiskal pada Tahun Pajak 2025?',
+        options: { A: 'Rp37.500.000', B: 'Rp50.000.000', C: 'Rp33.333.333', D: 'Rp25.000.000' },
+        correct_option: 'A',
+        explanation: 'Tarif garis lurus Kelompok 1 adalah 25% per tahun. Pemakaian April s.d. Desember 2025 = 9 bulan. Amortisasi 2025 = (9/12) x 25% x Rp200.000.000 = Rp37.500.000.'
+      },
+      {
+        id: 57,
+        subject: 'PPh Badan',
+        question: 'PT Karya Sejahtera mencatat penghasilan neto fiskal Tahun Pajak 2024 sebesar Rp4.000.000.000. Pada Tahun Pajak 2025, perusahaan memberikan sumbangan penanggulangan bencana nasional melalui badan resmi sebesar Rp250.000.000 dan telah dicatat sebagai beban operasional. Sesuai PP Nomor 93 Tahun 2010, berapakah koreksi fiskal atas sumbangan tersebut pada SPT Tahunan 2025?',
+        options: { A: 'Tidak ada koreksi fiskal (Rp0).', B: 'Koreksi fiskal positif sebesar Rp50.000.000.', C: 'Koreksi fiskal positif sebesar Rp250.000.000.', D: 'Koreksi fiskal negatif sebesar Rp200.000.000.' },
+        correct_option: 'B',
+        explanation: 'Batas maksimal biaya sumbangan yang dapat dikurangkan adalah 5% dari penghasilan neto fiskal tahun sebelumnya (5% x Rp4.000.000.000 = Rp200.000.000). Kelebihannya sebesar Rp50.000.000 dikoreksi fiskal positif.'
+      },
+      {
+        id: 58,
+        subject: 'PPh Badan',
+        question: 'Pada Tahun Pajak 2025, PT Harmoni mengeluarkan biaya pemberian bingkisan Hari Raya Idul Fitri untuk seluruh karyawan sebesar Rp50.000.000 dan penyediaan makan siang bersama di kantor bagi seluruh pegawai sebesar Rp120.000.000. Berdasarkan UU HPP dan PMK Nomor 66 Tahun 2023, bagaimanakah perlakuan biaya tersebut pada SPT Tahunan PPh Badan PT Harmoni?',
+        options: { A: 'Seluruhnya Rp170.000.000 tidak dapat dibebankan (non-deductible).', B: 'Hanya biaya makan siang Rp120.000.000 yang dapat dibebankan.', C: 'Hanya biaya bingkisan hari raya Rp50.000.000 yang dapat dibebankan.', D: 'Seluruhnya Rp170.000.000 dapat dibebankan (deductible) sepanjang berkaitan dengan kegiatan 3M.' },
+        correct_option: 'D',
+        explanation: 'Pasca UU HPP dan PMK 66/2023, biaya penggantian atau imbalan dalam bentuk natura dan/atau kenikmatan yang berkaitan dengan biaya 3M dapat dikurangkan dari penghasilan bruto pemberi kerja (deductible), meskipun bagi karyawan keduanya dikecualikan dari objek PPh 21.'
+      },
+      {
+        id: 59,
+        subject: 'PPh Badan',
+        question: 'PT Bintang Terbuka Tbk. merupakan perseroan terbuka yang 45% saham disetornya diperdagangkan di Bursa Efek Indonesia dan memenuhi seluruh persyaratan PP Nomor 30 Tahun 2020. Apabila Penghasilan Kena Pajak (PKP) Tahun Pajak 2025 sebesar Rp10.000.000.000, berapakah PPh Badan terutangnya?',
+        options: { A: 'Rp2.200.000.000', B: 'Rp2.000.000.000', C: 'Rp1.900.000.000', D: 'Rp1.700.000.000' },
+        correct_option: 'C',
+        explanation: 'Sesuai Pasal 17 ayat (2b) UU PPh, Wajib Pajak Badan berbentuk perseroan terbuka yang memenuhi syarat memperoleh tarif 3% lebih rendah dari tarif umum (22% - 3% = 19%). PPh terutang = 19% x Rp10.000.000.000 = Rp1.900.000.000.'
+      },
+      {
+        id: 60,
+        subject: 'PPh Badan',
+        question: 'PT Tunas Baru (memilih tidak menggunakan PPh Final UMKM) pada Tahun Pajak 2025 memperoleh peredaran bruto sebesar Rp4.000.000.000 dan Penghasilan Kena Pajak sebesar Rp500.000.000. Berapakah PPh Badan terutang dengan menerapkan fasilitas Pasal 31E UU PPh?',
+        options: { A: 'Rp110.000.000', B: 'Rp55.000.000', C: 'Rp20.000.000', D: 'Rp82.500.000' },
+        correct_option: 'B',
+        explanation: 'Karena peredaran bruto tidak melebihi Rp4,8 miliar, seluruh PKP memperoleh fasilitas pengurangan tarif 50% (50% x 22% = 11%). PPh terutang = 11% x Rp500.000.000 = Rp55.000.000.'
+      },
+      {
+        id: 61,
+        subject: 'PPh Badan',
+        question: 'PT Cahaya menggunakan tahun buku 1 Januari s.d. 31 Desember. Kapankah batas waktu paling lambat penyampaian SPT Tahunan PPh Badan Tahun Pajak 2025, dan berapa lama jangka waktu maksimal perpanjangan penyampaian SPT yang dapat diajukan?',
+        options: { A: '31 Maret 2026; perpanjangan paling lama 2 bulan.', B: '30 April 2026; perpanjangan paling lama 2 bulan.', C: '30 April 2026; perpanjangan paling lama 3 bulan.', D: '31 Mei 2026; perpanjangan paling lama 1 bulan.' },
+        correct_option: 'B',
+        explanation: 'Berdasarkan Pasal 3 ayat (3) dan (4) UU KUP, batas waktu SPT Tahunan PPh Badan adalah paling lama 4 bulan setelah akhir Tahun Pajak (30 April 2026) dan dapat diperpanjang paling lama 2 bulan dengan pemberitahuan tertulis.'
+      },
+      {
+        id: 62,
+        subject: 'PPN dan SPT PPN',
+        question: 'Berdasarkan UU PPN s.t.d.t.d. UU HPP, manakah di antara barang berikut yang termasuk kelompok Non-Barang Kena Pajak (Non-BKP)?',
+        options: { A: 'Beras dan daging segar yang dijual di pasar tradisional.', B: 'Emas perhiasan yang diproduksi oleh pabrikan.', C: 'Makanan dan minuman yang disajikan di restoran dan menjadi objek pajak daerah (PBJT).', D: 'Bahan baku pertambangan batu bara yang diambil langsung dari sumbernya.' },
+        correct_option: 'C',
+        explanation: 'Pasca UU HPP, bahan kebutuhan pokok dan hasil pertambangan tertentu berpindah status menjadi BKP yang dibebaskan dari PPN, sedangkan makanan/minuman yang disajikan di hotel/restoran tetap merupakan Non-BKP (Pasal 4A ayat (2) UU PPN).'
+      },
+      {
+        id: 63,
+        subject: 'PPN dan SPT PPN',
+        question: 'Berikut ini merupakan jenis ekspor Jasa Kena Pajak (JKP) yang dikenai tarif PPN 0% sesuai PMK Nomor 32/PMK.010/2019, kecuali...',
+        options: { A: 'Jasa maklon untuk pemesan di luar Daerah Pabean.', B: 'Jasa perbaikan dan perawatan barang bergerak yang dimanfaatkan di luar Daerah Pabean.', C: 'Jasa konsultansi konstruksi untuk bangunan yang berada di luar Daerah Pabean.', D: 'Jasa konsultansi manajemen yang hasilnya digunakan oleh perusahaan afiliasi di dalam Daerah Pabean.' },
+        correct_option: 'D',
+        explanation: 'Ekspor JKP tarif 0% mensyaratkan jasa tersebut dimanfaatkan di luar Daerah Pabean. Jika dimanfaatkan di dalam Daerah Pabean, penyerahan tersebut terutang PPN tarif umum dalam negeri.'
+      },
+      {
+        id: 64,
+        subject: 'PPN dan SPT PPN',
+        question: 'Pada Februari 2026, PT Elektro (PKP) menjual peralatan elektronik kantor (bukan barang mewah/tidak dikenai PPnBM) kepada PT Maju dengan harga jual Rp120.000.000. Sesuai ketentuan tarif PPN 12% dengan DPP Nilai Lain (PMK Nomor 131 Tahun 2024), berapakah DPP Nilai Lain dan PPN terutang atas transaksi tersebut?',
+        options: { A: 'DPP Rp120.000.000; PPN Rp14.400.000', B: 'DPP Rp110.000.000; PPN Rp13.200.000', C: 'DPP Rp120.000.000; PPN Rp13.200.000', D: 'DPP Rp108.000.000; PPN Rp12.960.000' },
+        correct_option: 'B',
+        explanation: 'Untuk BKP non-mewah, DPP Nilai Lain = (11/12) x Harga Jual = (11/12) x Rp120.000.000 = Rp110.000.000. PPN terutang = 12% x Rp110.000.000 = Rp13.200.000.'
+      },
+      {
+        id: 65,
+        subject: 'PPN dan SPT PPN',
+        question: 'PT Cepat Kirim (PKP) bergerak di bidang jasa pengiriman paket yang memungut PPN menggunakan skema Besaran Tertentu (Pasal 9A UU PPN). Bagaimanakah perlakuan Pajak Masukan atas pembelian kendaraan operasional dan komputer yang digunakan untuk kegiatan usaha jasa pengiriman paket tersebut?',
+        options: { A: 'Dapat dikreditkan seluruhnya pada Masa Pajak yang sama.', B: 'Dapat dikreditkan maksimal sebesar 80% dari Pajak Keluaran.', C: 'Tidak dapat dikreditkan seluruhnya.', D: 'Dapat dikreditkan hanya apabila disetujui oleh KPP.' },
+        correct_option: 'C',
+        explanation: 'Berdasarkan Pasal 9A ayat (2) UU PPN, Pajak Masukan atas perolehan BKP/JKP yang berhubungan dengan penyerahan yang dikenai PPN dengan besaran tertentu tidak dapat dikreditkan.'
+      },
+      {
+        id: 66,
+        subject: 'PPN dan SPT PPN',
+        question: 'PT Sinar (PKP) menjual mesin seharga Rp200.000.000 kepada PT Jaya. PT Sinar menerima uang muka sebesar Rp50.000.000 pada tanggal 10 Februari 2026, menyerahkan mesin pada tanggal 25 Februari 2026, dan menerima pelunasan sisa Rp150.000.000 pada tanggal 10 Maret 2026. Kapankah Faktur Pajak wajib dibuat oleh PT Sinar?',
+        options: { A: 'Tanggal 25 Februari 2026 sekaligus sebesar Rp200.000.000.', B: 'Tanggal 10 Maret 2026 sekaligus sebesar Rp200.000.000.', C: 'Tanggal 10 Februari 2026 atas Rp50.000.000, dan tanggal 25 Februari 2026 atas Rp150.000.000.', D: 'Tanggal 10 Februari 2026 atas Rp50.000.000, dan tanggal 10 Maret 2026 atas Rp150.000.000.' },
+        correct_option: 'C',
+        explanation: 'Faktur Pajak wajib dibuat pada saat penerimaan pembayaran jika pembayaran mendahului penyerahan (10 Feb atas uang muka Rp50 juta) dan pada saat penyerahan BKP untuk sisanya (25 Feb atas Rp150 juta).'
+      },
+      {
+        id: 67,
+        subject: 'PPN dan SPT PPN',
+        question: 'PT Retail Nusantara (PKP Pedagang Eceran) melakukan penjualan BKP kepada pembeli dengan karakteristik konsumen akhir melalui gerai supermarket. Dalam pelaporan SPT Masa PPN, Faktur Pajak atas penjualan eceran tersebut...',
+        options: { A: 'Wajib dibuat per transaksi dengan mencantumkan NIK setiap pembeli.', B: 'Dapat dibuat tanpa mencantumkan identitas pembeli serta nama dan tanda tangan penjual (Faktur Pajak digunggung).', C: 'Tidak terutang PPN apabila nilai per struk di bawah Rp5.000.000.', D: 'Wajib menggunakan kode transaksi 04 untuk seluruh barang dagangan.' },
+        correct_option: 'B',
+        explanation: 'Sesuai Pasal 13 ayat (5a) UU PPN, PKP Pedagang Eceran dapat membuat Faktur Pajak tanpa mencantumkan identitas pembeli dan nama/tanda tangan penjual, dan melaporkannya secara digunggung dalam SPT Masa PPN.'
+      },
+      {
+        id: 68,
+        subject: 'PPN dan SPT PPN',
+        question: 'Pada bulan Maret 2026, PT Prima menyadari bahwa Faktur Pajak tertanggal 12 Januari 2026 yang telah dilaporkan dalam SPT Masa PPN Masa Januari 2026 memiliki kesalahan nominal harga jual (terlalu rendah). Langkah administrasi perpajakan yang tepat dilakukan oleh PT Prima adalah...',
+        options: { A: 'Menerbitkan Nota Pembatalan pada Masa Pajak Maret 2026.', B: 'Menerbitkan Faktur Pajak Pengganti (kode status 1) dan melakukan pembetulan SPT Masa PPN Masa Januari 2026.', C: 'Menerbitkan Faktur Pajak baru dengan nomor seri baru pada Masa Pajak Maret 2026.', D: 'Melaporkan selisih PPN pada SPT Masa PPN Masa Maret 2026 tanpa mengganti Faktur Pajak.' },
+        correct_option: 'B',
+        explanation: 'Kesalahan pengisian nominal pada Faktur Pajak diperbaiki dengan menerbitkan Faktur Pajak Pengganti (kode status 1) yang tetap merujuk pada tanggal dan Masa Pajak semula, diikuti pembetulan SPT Masa PPN Januari 2026.'
+      },
+      {
+        id: 69,
+        subject: 'PPN dan SPT PPN',
+        question: 'Manakah di antara Pajak Masukan berikut yang tidak dapat dikreditkan oleh PKP sesuai Pasal 9 ayat (8) UU PPN?',
+        options: { A: 'PPN atas pembelian bahan baku yang Faktur Pajaknya diterima 2 bulan setelah tanggal penerbitan.', B: 'PPN atas pemanfaatan JKP dari luar Daerah Pabean yang dibayar sendiri menggunakan SSP.', C: 'PPN atas pembelian perlengkapan rumah tangga pribadi untuk rumah tinggal direktur utama.', D: 'PPN atas perolehan mesin produksi yang digunakan untuk menghasilkan BKP ekspor.' },
+        correct_option: 'C',
+        explanation: 'Pajak Masukan atas perolehan BKP/JKP yang tidak mempunyai hubungan langsung dengan kegiatan usaha (produksi, distribusi, pemasaran, manajemen) tidak dapat dikreditkan.'
+      },
+      {
+        id: 70,
+        subject: 'PPN dan SPT PPN',
+        question: 'Pada Masa Pajak April 2026, PT Karya (PKP) mencatat transaksi berikut: Penyerahan BKP ke pelanggan swasta non-pemungut (PPN Rp55.000.000); Penyerahan BKP ke Bendahara Pemerintah selaku Pemungut PPN (PPN Rp22.000.000); Ekspor BKP Rp300.000.000 (PPN 0%); Pajak Masukan yang dapat dikreditkan Rp40.000.000. Berapakah PPN Kurang Bayar yang wajib disetor sendiri oleh PT Karya untuk Masa Pajak April 2026?',
+        options: { A: 'Rp37.000.000', B: 'Rp15.000.000', C: 'Rp77.000.000', D: 'Rp33.000.000' },
+        correct_option: 'B',
+        explanation: 'PPN atas penyerahan ke Pemungut PPN (Rp22.000.000) tidak diperhitungkan sebagai Pajak Keluaran yang dipungut sendiri. PPN Kurang Bayar = Rp55.000.000 - Rp40.000.000 = Rp15.000.000.'
+      },
+      {
+        id: 71,
+        subject: 'PPN dan SPT PPN',
+        question: 'PT Sinar Logam (PKP) menyerahkan bahan konstruksi senilai Rp100.000.000 (belum termasuk PPN) kepada PT Pertamina (Persero) selaku BUMN Pemungut PPN. Berapakah kode transaksi Faktur Pajak yang wajib digunakan oleh PT Sinar Logam?',
+        options: { A: '01', B: '02', C: '03', D: '07' },
+        correct_option: 'C',
+        explanation: 'Kode transaksi 03 digunakan untuk penyerahan BKP/JKP kepada Pemungut PPN selain Instansi Pemerintah (seperti BUMN dan Kontraktor KKS) yang nilai pembayarannya melebihi Rp10.000.000 termasuk PPN.'
+      },
+      {
+        id: 72,
+        subject: 'PPN dan SPT PPN',
+        question: 'PT Garment Jaya (PKP) mengambil sebagian kain hasil produksinya untuk dibuat seragam kerja pegawai bagian pabrik (tujuan produktif) dan sebagian lagi untuk dibagikan sebagai suvenir gratis kepada kerabat direksi (tujuan konsumtif). Bagaimanakah perlakuan PPN atas kedua pemakaian sendiri tersebut?',
+        options: { A: 'Keduanya tidak terutang PPN.', B: 'Keduanya terutang PPN dengan DPP Harga Jual pasar.', C: 'Tujuan produktif tidak dipungut/tidak terutang PPN, sedangkan tujuan konsumtif terutang PPN dengan DPP Harga Jual dikurangi laba kotor.', D: 'Tujuan produktif terutang PPN 0%, sedangkan tujuan konsumtif dibebaskan dari PPN.' },
+        correct_option: 'C',
+        explanation: 'Pemakaian sendiri untuk tujuan produktif tidak terutang PPN, sedangkan pemakaian sendiri untuk tujuan konsumtif terutang PPN dengan DPP Nilai Lain sebesar Harga Jual dikurangi laba kotor (HPP).'
+      },
+      {
+        id: 73,
+        subject: 'PPN dan SPT PPN',
+        question: 'Apabila seorang PKP menerbitkan Faktur Pajak yang tidak lengkap (tidak mencantumkan keterangan yang dipersyaratkan Pasal 13 ayat (5) UU PPN), berapakah sanksi administrasi berupa denda yang diterbitkan melalui STP berdasarkan Pasal 14 ayat (4) UU KUP s.t.d.t.d. UU HPP?',
+        options: { A: '1% dari Dasar Pengenaan Pajak (DPP).', B: '2% dari Dasar Pengenaan Pajak (DPP).', C: '1% dari jumlah PPN terutang.', D: '2% dari jumlah PPN terutang.' },
+        correct_option: 'A',
+        explanation: 'Berdasarkan UU HPP, sanksi denda Pasal 14 ayat (4) UU KUP atas kesalahan penerbitan Faktur Pajak (terlambat/tidak lengkap/tidak dibuat) diturunkan dari 2% menjadi 1% dari Dasar Pengenaan Pajak.'
+      },
+      {
+        id: 74,
+        subject: 'PPh Pot/Put',
+        question: 'Manakah di antara pihak berikut yang dikecualikan dari kewajiban sebagai pemotong PPh Pasal 21?',
+        options: { A: 'Yayasan pendidikan yang mempekerjakan guru dan staf administrasi.', B: 'Kantor Perwakilan Negara Asing (Kedutaan Besar) di Jakarta.', C: 'Wajib Pajak Orang Pribadi yang menjalankan usaha bengkel dengan 5 karyawan.', D: 'Bendahara Pemerintah Daerah yang membayarkan honorarium narasumber.' },
+        correct_option: 'B',
+        explanation: 'Kantor Perwakilan Negara Asing dan organisasi internasional tertentu dikecualikan sebagai pemotong PPh Pasal 21 (penerima penghasilan WNI wajib menghitung dan menyetor sendiri PPh-nya).'
+      },
+      {
+        id: 75,
+        subject: 'PPh Pot/Put',
+        question: 'Pada tahun 2025, Tuan Gilang (pegawai tetap PT Maju) menerima bingkisan Hari Raya Idul Fitri senilai Rp1.500.000 dan bingkisan ulang tahun perusahaan senilai Rp4.000.000. Berdasarkan PMK Nomor 66 Tahun 2023, berapakah nilai natura yang menjadi objek PPh Pasal 21 bagi Tuan Gilang?',
+        options: { A: 'Rp0', B: 'Rp1.000.000', C: 'Rp2.500.000', D: 'Rp5.500.000' },
+        correct_option: 'B',
+        explanation: 'Bingkisan hari raya keagamaan dikecualikan seluruhnya tanpa batas nilai, sedangkan bingkisan selain hari raya dikecualikan sampai Rp3.000.000 per tahun. Nilai objek PPh 21 = Rp4.000.000 - Rp3.000.000 = Rp1.000.000.'
+      },
+      {
+        id: 76,
+        subject: 'PPh Pot/Put',
+        question: 'Tuan Rian (status TK/0) bekerja sebagai pegawai tetap di PT Sentra sejak Januari 2026 dengan gaji Rp12.000.000/bulan dan membayar iuran pensiun sendiri Rp200.000/bulan. Pada 30 Juni 2026, Tuan Rian mengundurkan diri (tetap tinggal di Indonesia). Selama Januari s.d. Mei 2026, total PPh Pasal 21 yang telah dipotong dengan TER adalah Rp2.400.000. Berapakah status PPh Pasal 21 pada Masa Pajak Juni 2026 (masa pajak terakhir)?',
+        options: { A: 'Kurang potong Rp690.000', B: 'Lebih potong Rp1.710.000', C: 'Lebih potong Rp1.740.000', D: 'Kurang potong Rp1.710.000' },
+        correct_option: 'B',
+        explanation: 'Bruto 6 bulan = Rp72.000.000; Biaya jabatan = Rp3.000.000 (maks 6 x Rp500rb); Iuran pensiun = Rp1.200.000 -> Neto 6 bulan = Rp67.800.000 (tidak disetahunkan). PKP = Rp67.800.000 - Rp54.000.000 = Rp13.800.000. PPh 21 terutang = 5% x Rp13.800.000 = Rp690.000. Sudah dipotong Rp2.400.000 -> lebih potong Rp1.710.000.'
+      },
+      {
+        id: 77,
+        subject: 'PPh Pot/Put',
+        question: 'Mr. Tanaka (ekspatriat, subjek pajak dalam negeri) bekerja sebagai pegawai tetap di PT Indo pada Januari s.d. Juni 2026, lalu mengakhiri kontrak dan meninggalkan Indonesia untuk selamanya (kehilangan kewajiban pajak subjektif). Bagaimanakah cara penghitungan PPh Pasal 21 pada masa pajak terakhir (Juni 2026)?',
+        options: { A: 'Penghasilan neto 6 bulan langsung dikurangi PTKP setahun tanpa disetahunkan.', B: 'Penghasilan neto 6 bulan disetahunkan (x 12/6), dikurangi PTKP setahun, dihitung PPh setahun, lalu dikalikan 6/12.', C: 'Dihitung menggunakan Tarif Efektif Bulanan (TER) Masa Juni tanpa penghitungan ulang.', D: 'Dikenakan PPh Pasal 26 final sebesar 20% atas seluruh penghasilan 6 bulan.' },
+        correct_option: 'B',
+        explanation: 'Bagi pegawai tetap yang berhenti bekerja karena meninggal dunia atau meninggalkan Indonesia untuk selamanya (kehilangan kewajiban subjektif), penghasilan neto selama bagian tahun pajak wajib disetahunkan terlebih dahulu, lalu PPh terutangnya diproporsikan kembali sesuai jumlah bulan kerja.'
+      },
+      {
+        id: 78,
+        subject: 'PPh Pot/Put',
+        question: 'Tuan Bambang memasuki masa pensiun pada tahun 2026 dan menerima pencairan Jaminan Hari Tua (JHT) yang dibayarkan secara sekaligus sebesar Rp150.000.000. Berdasarkan PP Nomor 68 Tahun 2009, berapakah PPh Pasal 21 Final yang dipotong?',
+        options: { A: 'Rp5.000.000', B: 'Rp7.500.000', C: 'Rp10.000.000', D: 'Rp12.500.000' },
+        correct_option: 'A',
+        explanation: 'Tarif PPh 21 Final atas uang manfaat pensiun/THT/JHT sekaligus adalah 0% s.d. Rp50.000.000 dan 5% di atas Rp50.000.000. PPh 21 Final = (0% x Rp50.000.000) + (5% x Rp100.000.000) = Rp5.000.000.'
+      },
+      {
+        id: 79,
+        subject: 'PPh Pot/Put',
+        question: 'PT Sinar Komputer (PKP) menjual perangkat komputer kepada Instansi Pemerintah dengan total nilai tagihan Rp111.000.000 (sudah termasuk PPN 11%). Berapakah PPh Pasal 22 yang wajib dipungut oleh Instansi Pemerintah tersebut?',
+        options: { A: 'Rp1.665.000', B: 'Rp1.500.000', C: 'Rp2.000.000', D: 'Rp2.220.000' },
+        correct_option: 'B',
+        explanation: 'DPP PPh Pasal 22 adalah harga pembelian tidak termasuk PPN (100/111 x Rp111.000.000 = Rp100.000.000). PPh Pasal 22 = 1,5% x Rp100.000.000 = Rp1.500.000.'
+      },
+      {
+        id: 80,
+        subject: 'PPh Pot/Put',
+        question: 'PT Pertamina (Persero) menjual Bahan Bakar Minyak (BBM) kepada SPBU milik penyalur/agen swasta (non-Pertamina) dan juga menjual BBM secara langsung kepada perusahaan tambang sebagai konsumen akhir. Bagaimanakah sifat pemungutan PPh Pasal 22 atas kedua transaksi tersebut?',
+        options: { A: 'Keduanya bersifat Final.', B: 'Keduanya bersifat Tidak Final.', C: 'Penjualan kepada penyalur/agen bersifat Final, sedangkan kepada selain penyalur/agen bersifat Tidak Final.', D: 'Penjualan kepada penyalur/agen bersifat Tidak Final, sedangkan kepada konsumen akhir bersifat Final.' },
+        correct_option: 'C',
+        explanation: 'Sesuai PMK 34/PMK.010/2017 s.t.d.t.d. PMK 41/2022, PPh Pasal 22 atas penjualan BBM/BBG/pelumas kepada penyalur/agen bersifat Final, sedangkan kepada selain penyalur/agen bersifat Tidak Final (dapat dikreditkan).'
+      },
+      {
+        id: 81,
+        subject: 'PPh Pot/Put',
+        question: 'Berdasarkan Pasal 23 ayat (4) UU PPh, manakah di antara pembayaran berikut yang dikecualikan dari pemotongan PPh Pasal 23?',
+        options: { A: 'Pembayaran jasa katering kepada CV Rasa Nikmat.', B: 'Pembayaran bunga pinjaman kepada PT Bank Mandiri (Persero) Tbk.', C: 'Pembayaran royalti hak cipta kepada PT Media Karya.', D: 'Pembayaran sewa alat berat (sewa guna usaha tanpa hak opsi) kepada PT Alat Berat.' },
+        correct_option: 'B',
+        explanation: 'Penghasilan yang dibayar atau terutang kepada bank dikecualikan dari pemotongan PPh Pasal 23.'
+      },
+      {
+        id: 82,
+        subject: 'PPh Pot/Put',
+        question: 'PT Graha Properti (pengembang real estat) menjual 1 unit rumah toko (ruko) dengan harga akta jual beli sebesar Rp2.000.000.000 (belum termasuk PPN). Sesuai PP Nomor 34 Tahun 2016, berapakah PPh Pasal 4 ayat (2) yang wajib disetor oleh PT Graha Properti?',
+        options: { A: 'Rp20.000.000', B: 'Rp50.000.000', C: 'Rp100.000.000', D: 'Rp200.000.000' },
+        correct_option: 'B',
+        explanation: 'Tarif PPh Final atas pengalihan hak atas tanah dan/atau bangunan selain rumah sederhana/rumah susun sederhana oleh pengembang adalah 2,5%. PPh Final = 2,5% x Rp2.000.000.000 = Rp50.000.000.'
+      },
+      {
+        id: 83,
+        subject: 'PPh Pot/Put',
+        question: 'PT Samudra (WP Badan DN) mengasuransikan kapal kargonya secara langsung kepada perusahaan asuransi di Inggris (tanpa SKD/Form DGT) dengan membayar premi sebesar Rp500.000.000. Sesuai KMK Nomor 624/KMK.04/1994, berapakah PPh Pasal 26 yang wajib dipotong oleh PT Samudra?',
+        options: { A: 'Rp100.000.000', B: 'Rp50.000.000', C: 'Rp10.000.000', D: 'Rp5.000.000' },
+        correct_option: 'B',
+        explanation: 'Perkiraan penghasilan neto untuk premi asuransi yang dibayar langsung tertanggung kepada perusahaan asuransi di luar negeri adalah 50%. PPh Pasal 26 = 20% x 50% x Rp500.000.000 = Rp50.000.000.'
+      },
+      {
+        id: 84,
+        subject: 'KUP, PPSP, PP',
+        question: 'DJP menerbitkan Surat Ketetapan Pajak Kurang Bayar Tambahan (SKPKBT) kepada PT Mega setelah ditemukan data baru (novum) dalam pemeriksaan. Berapakah sanksi administrasi berupa kenaikan yang dikenakan dalam SKPKBT tersebut, dan dalam kondisi apa sanksi kenaikan itu tidak dikenakan?',
+        options: { A: 'Kenaikan 50%; tidak dikenakan jika WP langsung melunasi dalam 1 bulan.', B: 'Kenaikan 100%; tidak dikenakan jika SKPKBT diterbitkan berdasarkan keterangan tertulis dari WP atas kehendak sendiri sebelum pemeriksaan.', C: 'Kenaikan 100%; selalu dikenakan tanpa pengecualian.', D: 'Kenaikan 75%; tidak dikenakan jika WP tidak mengajukan keberatan.' },
+        correct_option: 'B',
+        explanation: 'Sesuai Pasal 15 ayat (2) dan (3) UU KUP, SKPKBT dikenai sanksi kenaikan 100% dari jumlah kekurangan pajak, kecuali jika diterbitkan berdasarkan keterangan tertulis WP atas kehendak sendiri dengan syarat DJP belum mulai melakukan tindakan pemeriksaan.'
+      },
+      {
+        id: 85,
+        subject: 'KUP, PPSP, PP',
+        question: 'Pada tahun 2026, PT Maju terlambat menyampaikan 1 SPT Tahunan PPh Badan, 2 SPT Masa PPN, dan 1 SPT Masa PPh Pasal 21. Berdasarkan Pasal 7 ayat (1) UU KUP, berapakah total sanksi administrasi berupa denda keterlambatan pelaporan SPT tersebut?',
+        options: { A: 'Rp1.600.000', B: 'Rp2.000.000', C: 'Rp2.100.000', D: 'Rp2.500.000' },
+        correct_option: 'C',
+        explanation: 'Denda SPT Tahunan PPh Badan Rp1.000.000 + (2 x SPT Masa PPN @Rp500.000) + 1 SPT Masa PPh 21 Rp100.000 = Rp2.100.000.'
+      },
+      {
+        id: 86,
+        subject: 'KUP, PPSP, PP',
+        question: 'PT Abadi hendak mengajukan permohonan pengurangan atau penghapusan sanksi administrasi berdasarkan Pasal 36 ayat (1) huruf a UU KUP karena kekhilafan yang bukan kesalahannya. Berapa kali paling banyak permohonan tersebut dapat diajukan, dan berapa lama batas waktu DJP memberikan keputusan?',
+        options: { A: 'Paling banyak 1 kali; keputusan paling lama 6 bulan.', B: 'Paling banyak 2 kali; keputusan paling lama 6 bulan.', C: 'Paling banyak 2 kali; keputusan paling lama 12 bulan.', D: 'Tidak dibatasi jumlahnya; keputusan paling lama 3 bulan.' },
+        correct_option: 'B',
+        explanation: 'Sesuai Pasal 36 ayat (1a) dan (1c) UU KUP, permohonan Pasal 36 dapat diajukan paling banyak 2 kali dan DJP wajib memberi keputusan paling lama 6 bulan sejak tanggal surat permohonan diterima.'
+      },
+      {
+        id: 87,
+        subject: 'KUP, PPSP, PP',
+        question: 'Apabila Wajib Pajak atau DJP tidak puas terhadap Putusan Banding Pengadilan Pajak dan mengajukan Peninjauan Kembali (PK) ke Mahkamah Agung, berapakah jangka waktu pengajuan PK dan bagaimanakah pengaruhnya terhadap pelaksanaan Putusan Pengadilan Pajak?',
+        options: { A: '3 bulan; menangguhkan pelaksanaan Putusan Pengadilan Pajak.', B: '3 bulan; tidak menangguhkan atau menghentikan pelaksanaan Putusan Pengadilan Pajak.', C: '6 bulan; menangguhkan pelaksanaan Putusan Pengadilan Pajak.', D: '30 hari; tidak menangguhkan pelaksanaan Putusan Pengadilan Pajak.' },
+        correct_option: 'B',
+        explanation: 'Berdasarkan Pasal 89 dan 92 UU Pengadilan Pajak, permohonan PK diajukan dalam jangka waktu 3 bulan dan tidak menangguhkan atau menghentikan pelaksanaan Putusan Pengadilan Pajak.'
+      },
+      {
+        id: 88,
+        subject: 'KUP, PPSP, PP',
+        question: 'Dalam Undang-Undang Penagihan Pajak dengan Surat Paksa (PPSP), tindakan pencegahan atau penyanderaan (gijzeling) hanya dapat dilakukan terhadap Penanggung Pajak yang diragukan iktikad baiknya dan memiliki utang pajak sekurang-kurangnya sebesar...',
+        options: { A: 'Rp50.000.000', B: 'Rp100.000.000', C: 'Rp500.000.000', D: 'Rp1.000.000.000' },
+        correct_option: 'B',
+        explanation: 'Sesuai Pasal 30 dan Pasal 33 UU PPSP, pencegahan dan penyanderaan dapat dilakukan terhadap Penanggung Pajak dengan utang pajak paling sedikit Rp100.000.000 dan diragukan iktikad baiknya.'
+      },
+      {
+        id: 89,
+        subject: 'KUP, PPSP, PP',
+        question: 'Berdasarkan Pasal 13 ayat (1) UU KUP, berapakah jangka waktu daluwarsa bagi Direktur Jenderal Pajak untuk dapat menerbitkan Surat Ketetapan Pajak Kurang Bayar (SKPKB) setelah saat terutangnya pajak atau berakhirnya Masa Pajak/Tahun Pajak?',
+        options: { A: '3 tahun', B: '5 tahun', C: '10 tahun', D: '15 tahun' },
+        correct_option: 'B',
+        explanation: 'Daluwarsa penetapan pajak (penerbitan SKPKB) adalah 5 tahun setelah saat terutangnya pajak atau berakhirnya Masa Pajak, bagian Tahun Pajak, atau Tahun Pajak.'
+      },
+      {
+        id: 90,
+        subject: 'Akuntansi Perpajakan',
+        question: 'PT Niaga menghapusbukukan piutang usaha yang nyata-nyata tidak dapat ditagih sebesar Rp30.000.000 menggunakan metode penghapusan langsung (direct write-off) dan telah memenuhi seluruh syarat Pasal 6 ayat (1) huruf h UU PPh (telah dibebankan di laporan laba rugi, daftar nominatif diserahkan ke DJP, serta diumumkan dalam penerbitan). Bagaimanakah jurnal dan perlakuan fiskalnya?',
+        options: { A: 'Debit Beban Piutang Tak Tertagih Rp30.000.000; Kredit Piutang Usaha Rp30.000.000 — tidak perlu koreksi fiskal.', B: 'Debit Beban Piutang Tak Tertagih Rp30.000.000; Kredit Cadangan Kerugian Piutang Rp30.000.000 — koreksi fiskal positif Rp30.000.000.', C: 'Debit Cadangan Kerugian Piutang Rp30.000.000; Kredit Piutang Usaha Rp30.000.000 — koreksi fiskal negatif Rp30.000.000.', D: 'Debit Piutang Usaha Rp30.000.000; Kredit Beban Piutang Tak Tertagih Rp30.000.000 — tidak perlu koreksi fiskal.' },
+        correct_option: 'A',
+        explanation: 'Penghapusan langsung yang memenuhi syarat kumulatif Pasal 6 ayat (1) huruf h UU PPh dijurnal dengan mendebit Beban Piutang Tak Tertagih dan mengkredit Piutang Usaha, serta dapat dibebankan secara fiskal (tanpa koreksi).'
+      },
+      {
+        id: 91,
+        subject: 'Akuntansi Perpajakan',
+        question: 'Pada tanggal 1 Juli 2025, PT Karya membayar sewa gedung kantor di muka untuk jangka waktu 2 tahun (1 Juli 2025 s.d. 30 Juni 2027) sebesar Rp240.000.000 (belum termasuk PPN). Berapakah beban sewa yang boleh diakui secara fiskal pada Tahun Pajak 2025?',
+        options: { A: 'Rp240.000.000', B: 'Rp120.000.000', C: 'Rp60.000.000', D: 'Rp30.000.000' },
+        correct_option: 'C',
+        explanation: 'Pengeluaran yang mempunyai masa manfaat lebih dari 1 tahun tidak boleh dibebankan sekaligus, melainkan dialokasikan sesuai masa manfaatnya (Pasal 11A UU PPh). Beban sewa 2025 (Juli-Desember = 6 bulan) = (6/24) x Rp240.000.000 = Rp60.000.000.'
+      },
+      {
+        id: 92,
+        subject: 'Akuntansi Perpajakan',
+        question: 'PT Jaya menjual mesin operasional seharga Rp150.000.000. Harga perolehan mesin adalah Rp400.000.000 dengan akumulasi penyusutan komersial Rp280.000.000 dan akumulasi penyusutan fiskal Rp300.000.000. Bagaimanakah rekonsiliasi fiskal atas keuntungan penjualan mesin tersebut?',
+        options: { A: 'Koreksi fiskal positif sebesar Rp20.000.000.', B: 'Koreksi fiskal negatif sebesar Rp20.000.000.', C: 'Koreksi fiskal positif sebesar Rp50.000.000.', D: 'Tidak ada koreksi fiskal.' },
+        correct_option: 'A',
+        explanation: 'Nilai buku komersial = Rp120.000.000 -> Laba komersial = Rp30.000.000. Nilai buku fiskal = Rp100.000.000 -> Laba fiskal = Rp50.000.000. Karena laba fiskal lebih besar Rp20.000.000 daripada laba komersial, dilakukan koreksi fiskal positif sebesar Rp20.000.000.'
+      },
+      {
+        id: 93,
+        subject: 'Akuntansi Perpajakan',
+        question: 'PT Beta (PKP) menerima pelunasan tunai dari PT Alfa atas tagihan jasa manajemen sebesar Rp50.000.000 ditambah PPN Rp5.500.000, setelah dipotong PPh Pasal 23 sebesar 2% (Rp1.000.000) oleh PT Alfa. Bagaimanakah jurnal yang tepat dicatat oleh PT Beta selaku penyedia jasa?',
+        options: { A: 'Debit Kas/Bank Rp54.500.000, Debit Beban PPh Pasal 23 Rp1.000.000; Kredit Pendapatan Jasa Rp50.000.000, Kredit PPN Keluaran Rp5.500.000.', B: 'Debit Kas/Bank Rp54.500.000, Debit Uang Muka PPh Pasal 23 Rp1.000.000; Kredit Pendapatan Jasa Rp50.000.000, Kredit PPN Keluaran Rp5.500.000.', C: 'Debit Kas/Bank Rp55.500.000; Kredit Pendapatan Jasa Rp50.000.000, Kredit PPN Keluaran Rp5.500.000.', D: 'Debit Kas/Bank Rp54.500.000, Debit Utang PPh Pasal 23 Rp1.000.000; Kredit Pendapatan Jasa Rp50.000.000, Kredit PPN Keluaran Rp5.500.000.' },
+        correct_option: 'B',
+        explanation: 'Bagi pihak yang dipotong (penerima penghasilan), PPh Pasal 23 merupakan kredit pajak yang dicatat sebagai aset (Uang Muka PPh Pasal 23 di sisi debit).'
+      },
+      {
+        id: 94,
+        subject: 'Akuntansi Perpajakan',
+        question: 'PT Surya menerbitkan 100.000 lembar saham baru dengan nilai nominal Rp1.000/lembar dan terjual pada harga Rp1.500/lembar sehingga menimbulkan Agio Saham sebesar Rp50.000.000 pada pos ekuitas. Bagaimanakah perlakuan PPh atas Agio Saham tersebut?',
+        options: { A: 'Merupakan objek PPh Badan tarif umum 22%.', B: 'Merupakan objek PPh Final sebesar 0,1%.', C: 'Dikecualikan dari objek PPh karena merupakan tambahan setoran modal pemegang saham.', D: 'Menjadi objek PPh apabila dibagikan dalam bentuk dividen saham.' },
+        correct_option: 'C',
+        explanation: 'Berdasarkan Pasal 4 ayat (3) huruf c UU PPh, harta termasuk setoran tunai (termasuk agio saham) yang diterima badan sebagai pengganti saham atau penyertaan modal dikecualikan dari objek pajak.'
+      },
+      {
+        id: 95,
+        subject: 'PPh OP',
+        question: 'Agar Wajib Pajak Orang Pribadi yang melakukan kegiatan usaha atau pekerjaan bebas dapat menggunakan Norma Penghitungan Penghasilan Neto (NPPN), berapakah batas maksimal peredaran bruto dalam satu tahun dan kapan batas waktu pemberitahuannya kepada DJP?',
+        options: { A: 'Kurang dari Rp4,8 miliar; diberitahukan dalam jangka waktu 3 bulan pertama dari tahun pajak yang bersangkutan.', B: 'Paling banyak Rp4,8 miliar; diberitahukan paling lambat akhir tahun pajak yang bersangkutan.', C: 'Kurang dari Rp4,8 miliar; diberitahukan bersamaan dengan penyampaian SPT Tahunan.', D: 'Kurang dari Rp5 miliar; diberitahukan dalam jangka waktu 6 bulan pertama dari tahun pajak yang bersangkutan.' },
+        correct_option: 'A',
+        explanation: 'Sesuai Pasal 14 ayat (2) UU PPh, WP OP dengan peredaran bruto kurang dari Rp4.800.000.000 setahun dapat menggunakan NPPN dengan syarat memberitahukan ke DJP dalam 3 bulan pertama tahun pajak bersangkutan.'
+      },
+      {
+        id: 96,
+        subject: 'PPh OP',
+        question: 'Tuan Adi (status KK, 1 anak) menjalankan usaha dagang, sedangkan istrinya (Nyonya Nia) hanya bekerja sebagai pegawai tetap pada satu pemberi kerja (tidak memiliki hubungan dengan usaha suami) dan telah dipotong PPh Pasal 21. Bagaimanakah pelaporan penghasilan Nyonya Nia dalam SPT Tahunan PPh Orang Pribadi Tuan Adi?',
+        options: { A: 'Digabung dengan penghasilan usaha Tuan Adi dengan PTKP K/I/1.', B: 'Dianggap bersifat Final sehingga dilaporkan pada lampiran penghasilan final dan tidak digabung dalam penghitungan PPh terutang Tuan Adi.', C: 'Nyonya Nia wajib menyampaikan SPT Tahunan tersendiri dengan status TK/0.', D: 'Dikecualikan dari pelaporan SPT Tahunan Tuan Adi.' },
+        correct_option: 'B',
+        explanation: 'Berdasarkan Pasal 8 ayat (1) UU PPh, penghasilan istri yang semata-mata diterima dari satu pemberi kerja yang telah dipotong PPh Pasal 21 dan tidak berhubungan dengan usaha suami bersifat final dan tidak digabung dengan penghasilan suami.'
+      },
+      {
+        id: 97,
+        subject: 'PPh OP',
+        question: 'Ananda Raka (berusia 14 tahun, belum menikah) menerima honorarium sebagai pemeran iklan televisi sebesar Rp100.000.000 selama Tahun Pajak 2025. Berdasarkan Pasal 8 ayat (4) UU PPh, bagaimanakah perlakuan perpajakan atas penghasilan tersebut?',
+        options: { A: 'Dikecualikan dari objek PPh karena penerimanya belum dewasa.', B: 'Wajib dilaporkan menggunakan NPWP anak secara terpisah dengan PTKP TK/0.', C: 'Digabungkan dengan penghasilan orang tuanya dalam tahun pajak yang sama.', D: 'Dikenakan PPh Final sebesar 0,5%.' },
+        correct_option: 'C',
+        explanation: 'Sesuai prinsip keluarga sebagai satu kesatuan ekonomis (Pasal 8 ayat (4) UU PPh), penghasilan anak yang belum dewasa dari mana pun sumbernya digabungkan dengan penghasilan orang tuanya.'
+      },
+      {
+        id: 98,
+        subject: 'PPh OP',
+        question: 'Tuan Farhan (status TK/0) memperoleh penghasilan neto fiskal dari pekerjaan bebas (menggunakan pembukuan) sebesar Rp654.000.000 pada Tahun Pajak 2025. Berapakah PPh terutang Tuan Farhan berdasarkan tarif progresif UU HPP?',
+        options: { A: 'Rp114.000.000', B: 'Rp124.000.000', C: 'Rp126.500.000', D: 'Rp135.000.000' },
+        correct_option: 'B',
+        explanation: 'PKP = Rp654.000.000 - Rp54.000.000 = Rp600.000.000. PPh = (5% x Rp60jt) + (15% x Rp190jt) + (25% x Rp250jt) + (30% x Rp100jt) = Rp3jt + Rp28,5jt + Rp62,5jt + Rp30jt = Rp124.000.000.'
+      },
+      {
+        id: 99,
+        subject: 'PBB-P5L',
+        question: 'PT Bahari Nusantara mengelola objek PBB-P5L sektor Perikanan Tangkap (sektor lainnya) dengan NJOP sebesar Rp812.000.000 dan NJOPTKP sebesar Rp12.000.000. Berapakah PBB-P5L yang terutang untuk tahun pajak tersebut?',
+        options: { A: 'Rp800.000', B: 'Rp1.600.000', C: 'Rp4.000.000', D: 'Rp812.000' },
+        correct_option: 'A',
+        explanation: 'NJOPKP = Rp812.000.000 - Rp12.000.000 = Rp800.000.000. Karena bukan sektor P3 dan NJOP di bawah Rp1 miliar, persentase NJKP adalah 20%. PBB terutang = 0,5% x 20% x Rp800.000.000 = Rp800.000.'
+      },
+      {
+        id: 100,
+        subject: 'PBB-P5L',
+        question: 'Berdasarkan Pasal 19 UU PBB dan PMK Nomor 82/PMK.03/2017, Wajib Pajak PBB-P5L dapat mengajukan permohonan pengurangan PBB (upaya hukum non-keberatan) apabila objek pajak terkena bencana alam atau sebab lain yang luar biasa. Berapakah persentase pengurangan maksimal yang dapat diberikan?',
+        options: { A: 'Paling tinggi 50% dari PBB terutang.', B: 'Paling tinggi 75% dari PBB terutang.', C: 'Paling tinggi 100% dari PBB terutang.', D: 'Paling tinggi 80% dari PBB terutang.' },
+        correct_option: 'C',
+        explanation: 'Pengurangan PBB karena kondisi tertentu objek pajak yang berhubungan dengan subjek pajak diberikan maksimal 75%, sedangkan karena bencana alam atau sebab lain yang luar biasa dapat diberikan sampai dengan 100% dari PBB terutang.'
+      }
+    ];
+
+    // ============================================================================
+    // STORAGE HELPERS (SAFE TRY/CATCH FOR IFRAME / PRIVATE MODE)
+    // ============================================================================
+    function safeGetStorage(key) {
+      try {
+        return window.localStorage.getItem(key);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function safeSetStorage(key, value) {
+      try {
+        window.localStorage.setItem(key, value);
+      } catch (e) {
+        // Ignore storage quota or iframe restrictions gracefully
+      }
+    }
+
+    function safeRemoveStorage(key) {
+      try {
+        window.localStorage.removeItem(key);
+      } catch (e) {
+        // Ignore
+      }
+    }
+
+    function loadBankQuestions() {
+      try {
+        const raw = safeGetStorage(STORAGE_KEYS.BANK);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {
+        // Fallback to default bank
+      }
+      return DEFAULT_QUESTIONS.map(q => ({ ...q, options: { ...q.options } }));
+    }
+
+    function loadParticipant() {
+      try {
+        const raw = safeGetStorage(STORAGE_KEYS.PARTICIPANT);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            name: parsed.name || 'Ahmad Fauzi',
+            number: parsed.number || 'UKP-B-2026-0412'
+          };
+        }
+      } catch (e) {
+        // Fallback
+      }
+      return { name: 'Ahmad Fauzi', number: 'UKP-B-2026-0412' };
+    }
+
+    function saveParticipant(name, number) {
+      state.participantName = name;
+      state.participantNumber = number;
+      safeSetStorage(STORAGE_KEYS.PARTICIPANT, JSON.stringify({ name, number }));
+    }
+
+    function getSavedSession() {
+      try {
+        const raw = safeGetStorage(STORAGE_KEYS.SESSION);
+        if (!raw) return null;
+        return JSON.parse(raw);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function saveActiveSession() {
+      if (!state.session) return;
+      safeSetStorage(STORAGE_KEYS.SESSION, JSON.stringify(state.session));
+    }
+
+    function clearSavedSession() {
+      safeRemoveStorage(STORAGE_KEYS.SESSION);
+    }
+
+    function getHistory() {
+      try {
+        const raw = safeGetStorage(STORAGE_KEYS.HISTORY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveToHistory(result) {
+      const history = getHistory();
+      history.unshift({
+        submittedAt: result.submittedAt,
+        participantName: result.participantName,
+        participantNumber: result.participantNumber,
+        totalQuestions: result.totalQuestions,
+        correct: result.correct,
+        wrong: result.wrong,
+        empty: result.empty,
+        score: result.score,
+        passed: result.passed,
+        durationSeconds: result.durationSeconds
+      });
+      safeSetStorage(STORAGE_KEYS.HISTORY, JSON.stringify(history.slice(0, 30)));
+    }
+
+    // ============================================================================
+    // APPLICATION STATE
+    // ============================================================================
+    const initialParticipant = loadParticipant();
+    const state = {
+      bankQuestions: loadBankQuestions(),
+      participantName: initialParticipant.name,
+      participantNumber: initialParticipant.number,
+      customLogo: safeGetStorage(STORAGE_KEYS.LOGO) || null,
+      instantFeedback: false,
+      shuffleQuestions: false,
+      view: 'exam', // 'exam' | 'result'
+      session: null,
+      lastResult: null,
+      reviewFilter: 'all',
+      reviewSubject: 'ALL',
+      timerInterval: null
+    };
+
+    // ============================================================================
+    // UTILITIES (ESCAPE HTML, TIME FORMATTING, TOAST, SHUFFLE)
+    // ============================================================================
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatTime(totalSeconds) {
+      const sec = Math.max(0, Math.floor(totalSeconds || 0));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
+    }
+
+    function shuffleArray(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function showToast(message, type = 'info') {
+      const root = document.getElementById('toast-root');
+      if (!root) return;
+      const styles = {
+        success: 'bg-emerald-700 text-white border-emerald-800',
+        error: 'bg-red-700 text-white border-red-800',
+        warning: 'bg-amber-600 text-white border-amber-700',
+        info: 'bg-[#0F2942] text-white border-slate-800'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-lg text-xs sm:text-sm font-semibold transition-all duration-300 ${styles[type] || styles.info}`;
+      el.textContent = message;
+      root.appendChild(el);
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    // ============================================================================
+    // HEADER & FISSINDO BRANDING LOGO (INLINE SVG + CUSTOM UPLOAD SUPPORT)
+    // ============================================================================
+    function renderBrandLogo() {
+      if (state.customLogo) {
+        return `
+          <img
+            src="${state.customLogo}"
+            alt="Logo FISSINDO"
+            class="h-14 sm:h-16 w-auto max-w-[230px] object-contain"
+          />
+        `;
+      }
+      return `
+        <div class="flex flex-col items-end select-none" aria-label="FISSINDO ID Finance Shared Services">
+          <svg viewBox="0 0 340 108" class="h-14 sm:h-[66px] w-auto" xmlns="http://www.w3.org/2000/svg">
+            <!-- Two slanted red bars -->
+            <polygon points="18,6 37,6 28,45 9,45" fill="#E11D25" />
+            <polygon points="44,6 63,6 54,45 35,45" fill="#E11D25" />
+            <!-- Shadowed FISSINDO wordmark -->
+            <text x="74" y="42" font-family="Inter, Arial, sans-serif" font-weight="900" font-style="italic" font-size="38" letter-spacing="0.5" fill="#CBD5E1">FISSINDO</text>
+            <text x="71" y="39" font-family="Inter, Arial, sans-serif" font-weight="900" font-style="italic" font-size="38" letter-spacing="0.5" fill="#2D3748">FISSINDO</text>
+            <!-- Red Subtitle -->
+            <text x="12" y="61" font-family="Inter, Arial, sans-serif" font-weight="700" font-size="14.2" letter-spacing="1.45" fill="#DC2626">ID Finance Shared Services</text>
+            <!-- Bottom Badges: CA Indonesia + Chartered Accountants Worldwide -->
+            <g transform="translate(68, 72)">
+              <!-- Blue CA block -->
+              <rect x="0" y="0" width="52" height="31" rx="1.5" fill="#1E3A8A" />
+              <text x="26" y="15" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-weight="900" font-size="13" fill="#DC2626">CA</text>
+              <text x="26" y="22.5" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-weight="600" font-size="4.4" fill="#FFFFFF">Chartered Accountant</text>
+              <text x="26" y="28.5" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-weight="800" font-size="5.3" fill="#FFFFFF">INDONESIA</text>
+              <!-- Red IAI block -->
+              <rect x="52" y="0" width="44" height="31" rx="1.5" fill="#DC2626" />
+              <circle cx="74" cy="14" r="7.5" fill="#FFFFFF" />
+              <text x="74" y="16.5" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-weight="900" font-size="6.5" fill="#DC2626">IAI</text>
+              <text x="74" y="27" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-weight="600" font-size="3.4" fill="#FFFFFF">IKATAN AKUNTAN INDONESIA</text>
+            </g>
+            <g transform="translate(182, 71)">
+              <!-- Yellow/Grey Ribbon -->
+              <path d="M2,10 C6,4 13,2 18,2 L18,16 C13,16 6,18 2,24 Z" fill="#D4CA1C" />
+              <path d="M2,24 C6,18 13,16 18,16 L18,32 C11,30 5,27 2,24 Z" fill="#64748B" />
+              <!-- Text -->
+              <text x="23" y="14" font-family="Inter, Arial, sans-serif" font-weight="700" font-size="7.5" fill="#475569">Chartered</text>
+              <text x="23" y="22" font-family="Inter, Arial, sans-serif" font-weight="700" font-size="7.5" fill="#475569">Accountants</text>
+              <text x="23" y="30" font-family="Inter, Arial, sans-serif" font-weight="700" font-size="7.5" fill="#D4CA1C">Worldwide</text>
+              <line x1="78" y1="8" x2="78" y2="30" stroke="#D4CA1C" stroke-width="1" />
+              <text x="84" y="18" font-family="Inter, Arial, sans-serif" font-weight="600" font-size="7.2" fill="#64748B">Network</text>
+              <text x="84" y="27" font-family="Inter, Arial, sans-serif" font-weight="600" font-size="7.2" fill="#64748B">Member</text>
+            </g>
+          </svg>
+        </div>
+      `;
+    }
+
+    function renderMainHeader() {
+      const totalQ = state.session ? state.session.questions.length : state.bankQuestions.length;
+      return `
+        <header class="bg-white border-b border-slate-200/90">
+          <div class="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div class="flex flex-wrap items-center gap-2.5">
+                <h1 class="text-lg sm:text-2xl font-black tracking-tight text-[#0F2942]">
+                  SIMULASI UJIAN KOMPETENSI PAJAK (UKP)
+                </h1>
+                <span class="px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200 text-[#1D4ED8] text-xs font-extrabold tracking-wide">
+                  TINGKAT B
+                </span>
+              </div>
+              <p class="text-xs sm:text-sm text-slate-500 font-medium mt-1">
+                Computer Based Test (CBT) • ${totalQ} Soal • 180 Menit (3 Jam)
+              </p>
+            </div>
+            <div class="shrink-0 self-end sm:self-center">
+              ${renderBrandLogo()}
+            </div>
+          </div>
+        </header>
+      `;
+    }
+
+    // ============================================================================
+    // EXAM ENGINE (START, TIMER, ANSWER, NAVIGATE, FLAG, FINALIZE)
+    // ============================================================================
+    function stopTimer() {
+      if (state.timerInterval) {
+        clearInterval(state.timerInterval);
+        state.timerInterval = null;
+      }
+    }
+
+    function updateTimerDOM() {
+      if (!state.session) return;
+      const display = document.getElementById('exam-timer-display');
+      const box = document.getElementById('exam-timer-box');
+      if (display) {
+        display.textContent = formatTime(state.session.remainingSeconds);
+      }
+      if (box) {
+        const rem = state.session.remainingSeconds;
+        box.classList.remove(
+          'bg-[#F8FAFC]', 'text-[#0F2942]', 'border-slate-200',
+          'bg-amber-50', 'text-amber-900', 'border-amber-300',
+          'bg-red-50', 'text-red-800', 'border-red-300', 'animate-pulse'
+        );
+        if (rem <= 300) {
+          box.classList.add('bg-red-50', 'text-red-800', 'border-red-300', 'animate-pulse');
+        } else if (rem <= 900) {
+          box.classList.add('bg-amber-50', 'text-amber-900', 'border-amber-300');
+        } else {
+          box.classList.add('bg-[#F8FAFC]', 'text-[#0F2942]', 'border-slate-200');
+        }
+      }
+    }
+
+    function startTimer() {
+      stopTimer();
+      state.timerInterval = setInterval(() => {
+        if (!state.session || state.view !== 'exam') {
+          stopTimer();
+          return;
+        }
+        state.session.remainingSeconds -= 1;
+        if (state.session.remainingSeconds % 5 === 0) {
+          saveActiveSession();
+        }
+        updateTimerDOM();
+        if (state.session.remainingSeconds <= 0) {
+          state.session.remainingSeconds = 0;
+          stopTimer();
+          finalizeExam(true);
+        }
+      }, 1000);
+    }
+
+    function startSession(silent = false) {
+      stopTimer();
+      closeModal();
+      const sourceQuestions = state.bankQuestions.map(q => ({ ...q, options: { ...q.options } }));
+      const ordered = state.shuffleQuestions ? shuffleArray(sourceQuestions) : sourceQuestions;
+
+      state.session = {
+        startedAt: new Date().toISOString(),
+        participantName: state.participantName,
+        participantNumber: state.participantNumber,
+        instantFeedback: state.instantFeedback,
+        totalSeconds: EXAM_DURATION_SECONDS,
+        remainingSeconds: EXAM_DURATION_SECONDS,
+        currentIndex: 0,
+        questions: ordered,
+        answers: {},
+        flagged: {}
+      };
+      state.view = 'exam';
+      state.reviewFilter = 'all';
+      state.reviewSubject = 'ALL';
+      saveActiveSession();
+      startTimer();
+      render();
+      if (!silent) {
+        showToast('Sesi simulasi CBT baru dimulai (180 menit).', 'info');
+      }
+    }
+
+    function selectAnswer(opt) {
+      if (!state.session || state.view !== 'exam') return;
+      const q = state.session.questions[state.session.currentIndex];
+      state.session.answers[q.id] = opt;
+      saveActiveSession();
+      render();
+    }
+
+    function goToQuestion(idx) {
+      if (!state.session || state.view !== 'exam') return;
+      const maxIdx = state.session.questions.length - 1;
+      if (idx < 0 || idx > maxIdx) return;
+      state.session.currentIndex = idx;
+      saveActiveSession();
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function toggleFlagCurrent() {
+      if (!state.session || state.view !== 'exam') return;
+      const q = state.session.questions[state.session.currentIndex];
+      if (state.session.flagged[q.id]) {
+        delete state.session.flagged[q.id];
+      } else {
+        state.session.flagged[q.id] = true;
+      }
+      saveActiveSession();
+      render();
+    }
+
+    function finalizeExam(isAuto = false) {
+      if (!state.session) return;
+      stopTimer();
+      closeModal();
+
+      const ses = state.session;
+      const total = ses.questions.length;
+      let correct = 0;
+      let wrong = 0;
+      let empty = 0;
+
+      const subjectStats = {};
+      const details = ses.questions.map((q, idx) => {
+        const userAns = ses.answers[q.id] || null;
+        const isCorrect = userAns === q.correct_option;
+        const isFlagged = !!ses.flagged[q.id];
+
+        if (!userAns) empty++;
+        else if (isCorrect) correct++;
+        else wrong++;
+
+        if (!subjectStats[q.subject]) {
+          subjectStats[q.subject] = { subject: q.subject, total: 0, correct: 0 };
+        }
+        subjectStats[q.subject].total += 1;
+        if (isCorrect) subjectStats[q.subject].correct += 1;
+
+        return {
+          number: idx + 1,
+          id: q.id,
+          subject: q.subject,
+          question: q.question,
+          options: q.options,
+          correct_option: q.correct_option,
+          explanation: q.explanation,
+          userAnswer: userAns,
+          isCorrect,
+          isFlagged
+        };
+      });
+
+      const score = total > 0 ? Math.round((correct / total) * 100) : 0;
+      const durationSeconds = Math.max(1, (ses.totalSeconds || EXAM_DURATION_SECONDS) - (ses.remainingSeconds || 0));
+
+      const subjectBreakdown = Object.values(subjectStats)
+        .sort((a, b) => {
+          const ia = SUBJECT_ORDER.indexOf(a.subject);
+          const ib = SUBJECT_ORDER.indexOf(b.subject);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        })
+        .map(s => ({
+          ...s,
+          accuracy: s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0
+        }));
+
+      const result = {
+        submittedAt: new Date().toISOString(),
+        participantName: ses.participantName,
+        participantNumber: ses.participantNumber,
+        totalQuestions: total,
+        correct,
+        wrong,
+        empty,
+        score,
+        passingGrade: PASSING_GRADE,
+        passed: score >= PASSING_GRADE,
+        durationSeconds,
+        subjectBreakdown,
+        details
+      };
+
+      state.lastResult = result;
+      state.view = 'result';
+      saveToHistory(result);
+      clearSavedSession();
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      if (isAuto) {
+        showToast('Waktu ujian 180 menit habis! Jawaban otomatis dinilai.', 'warning');
+      } else {
+        showToast('Ujian selesai! Berikut hasil skor & pembahasan lengkap Anda.', 'success');
+      }
+    }
+
+    // ============================================================================
+    // EXPORT / IMPORT JSON & CUSTOM LOGO UPLOAD
+    // ============================================================================
+    function exportBankJSON() {
+      try {
+        const payload = {
+          exam_title: 'Simulasi Ujian Kompetensi Pajak (UKP) Tingkat B',
+          level: 'Tingkat B',
+          duration_minutes: 180,
+          total_questions: state.bankQuestions.length,
+          passing_grade_percent: PASSING_GRADE,
+          questions: state.bankQuestions
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `bank_soal_ukp_tingkat_b_${state.bankQuestions.length}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast(`Berhasil mengekspor ${state.bankQuestions.length} soal ke file JSON.`, 'success');
+      } catch (e) {
+        showToast('Gagal mengekspor file JSON.', 'error');
+      }
+    }
+
+    function triggerImportJSON() {
+      const input = document.getElementById('json-file-input');
+      if (input) input.click();
+    }
+
+    function handleImportJSON(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          const list = Array.isArray(parsed) ? parsed : parsed.questions;
+          if (!Array.isArray(list) || list.length === 0) {
+            showToast('Format JSON tidak valid: array "questions" kosong.', 'error');
+            return;
+          }
+          const valid = list.every(item =>
+            item && item.question && item.options && item.options.A && item.options.B && item.correct_option
+          );
+          if (!valid) {
+            showToast('Struktur soal di JSON tidak lengkap (butuh question, options A-D, correct_option).', 'error');
+            return;
+          }
+          state.bankQuestions = list.map((q, idx) => ({
+            id: q.id || idx + 1,
+            subject: q.subject || 'Umum',
+            question: q.question,
+            options: {
+              A: q.options.A || '',
+              B: q.options.B || '',
+              C: q.options.C || '',
+              D: q.options.D || ''
+            },
+            correct_option: String(q.correct_option).toUpperCase(),
+            explanation: q.explanation || 'Pembahasan belum tersedia.'
+          }));
+          safeSetStorage(STORAGE_KEYS.BANK, JSON.stringify(state.bankQuestions));
+          closeModal();
+          startSession(true);
+          showToast(`Berhasil mengimpor ${state.bankQuestions.length} soal baru!`, 'success');
+        } catch (err) {
+          showToast('File JSON rusak atau gagal dibaca.', 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function triggerLogoUpload() {
+      const input = document.getElementById('logo-file-input');
+      if (input) input.click();
+    }
+
+    function handleLogoUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) {
+        showToast('Ukuran gambar logo maksimal 2 MB.', 'warning');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        state.customLogo = e.target.result;
+        safeSetStorage(STORAGE_KEYS.LOGO, state.customLogo);
+        closeModal();
+        render();
+        showToast('Logo kustom berhasil dipasang di sudut kanan atas.', 'success');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function resetDefaultLogo() {
+      state.customLogo = null;
+      safeRemoveStorage(STORAGE_KEYS.LOGO);
+      closeModal();
+      render();
+      showToast('Logo dikembalikan ke logo default FISSINDO.', 'info');
+    }
+
+    // ============================================================================
+    // MODALS (NAVIGASI SOAL POP-UP, SUBMIT CONFIRMATION, SETTINGS/MENU, HISTORY)
+    // ============================================================================
+    function closeModal() {
+      const modal = document.getElementById('modal-root');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      modal.innerHTML = '';
+    }
+
+    function goToQuestionFromModal(idx) {
+      closeModal();
+      goToQuestion(idx);
+    }
+
+    function openNavModal() {
+      if (!state.session) return;
+      const ses = state.session;
+      const total = ses.questions.length;
+      const answered = Object.keys(ses.answers).length;
+      const flagged = Object.keys(ses.flagged).length;
+      const empty = total - answered;
+
+      const modal = document.getElementById('modal-root');
+      modal.innerHTML = `
+        <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[90vh]">
+          <!-- Modal Header -->
+          <div class="bg-[#0F2942] px-5 sm:px-6 py-4 text-white flex items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base sm:text-lg font-extrabold tracking-wide">NAVIGASI SOAL (${total} SOAL)</h3>
+              <p class="text-xs text-slate-300 mt-0.5">Klik nomor soal untuk langsung berpindah ke soal yang dituju.</p>
+            </div>
+            <button onclick="closeModal()" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold flex items-center justify-center transition shrink-0" aria-label="Tutup">
+              ✕
+            </button>
+          </div>
+
+          <!-- Ringkasan Status -->
+          <div class="px-5 sm:px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+            <div class="flex flex-wrap items-center gap-3 sm:gap-4">
+              <span class="inline-flex items-center gap-1.5 text-emerald-700">
+                <span class="w-2.5 h-2.5 rounded-full bg-[#16A34A]"></span>Terjawab: <strong>${answered}</strong>
+              </span>
+              <span class="inline-flex items-center gap-1.5 text-slate-600">
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>Belum Dijawab: <strong>${empty}</strong>
+              </span>
+              <span class="inline-flex items-center gap-1.5 text-amber-700">
+                <span class="w-2.5 h-2.5 rounded-full bg-[#F59E0B]"></span>Ragu-Ragu: <strong>${flagged}</strong>
+              </span>
+            </div>
+            <span class="text-slate-500">Aktif: <strong class="text-[#2563EB]">No. ${ses.currentIndex + 1}</strong></span>
+          </div>
+
+          <!-- Grid 100 Nomor Soal -->
+          <div class="p-5 sm:p-6 overflow-y-auto custom-scroll">
+            <div class="grid grid-cols-5 sm:grid-cols-10 gap-2">
+              ${renderQuestionNumberButtons(true)}
+            </div>
+          </div>
+
+          <!-- Modal Footer -->
+          <div class="px-5 sm:px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <button
+              onclick="closeModal()"
+              class="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-sm transition"
+            >
+              Tutup
+            </button>
+            <button
+              onclick="openSubmitModal()"
+              class="px-5 py-2.5 rounded-xl bg-[#DC2626] hover:bg-red-700 text-white font-bold text-sm shadow-xs transition"
+            >
+              Selesai Ujian / Submit
+            </button>
+          </div>
+        </div>
+      `;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function openSubmitModal() {
+      if (!state.session) return;
+      const ses = state.session;
+      const total = ses.questions.length;
+      const answered = Object.keys(ses.answers).length;
+      const flagged = Object.keys(ses.flagged).length;
+      const empty = total - answered;
+
+      const modal = document.getElementById('modal-root');
+      modal.innerHTML = `
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+          <div class="bg-[#0F2942] px-6 py-4 text-white">
+            <h3 class="text-lg font-bold">Konfirmasi Selesai Ujian</h3>
+            <p class="text-xs text-slate-300 mt-0.5">Pastikan seluruh jawaban Anda telah diperiksa sebelum submit.</p>
+          </div>
+          <div class="p-6 space-y-4">
+            <div class="grid grid-cols-3 gap-2.5 text-center">
+              <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                <div class="text-xl font-extrabold text-emerald-700">${answered}</div>
+                <div class="text-[11px] font-semibold text-emerald-700">Terjawab</div>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="text-xl font-extrabold text-slate-700">${empty}</div>
+                <div class="text-[11px] font-semibold text-slate-600">Belum Dijawab</div>
+              </div>
+              <div class="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                <div class="text-xl font-extrabold text-amber-700">${flagged}</div>
+                <div class="text-[11px] font-semibold text-amber-700">Ragu-Ragu</div>
+              </div>
+            </div>
+
+            ${empty > 0 || flagged > 0 ? `
+              <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                Masih terdapat <strong>${empty} soal belum dijawab</strong> dan <strong>${flagged} soal ditandai ragu-ragu</strong>. Yakin ingin mengakhiri ujian sekarang?
+              </div>
+            ` : `
+              <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                Seluruh <strong>${total} soal</strong> telah dijawab! Klik tombol di bawah untuk melihat skor dan pembahasan lengkap.
+              </div>
+            `}
+
+            <div class="flex items-center justify-end gap-2.5 pt-2">
+              <button onclick="closeModal()" class="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition">
+                Kembali ke Ujian
+              </button>
+              <button onclick="finalizeExam(false)" class="px-5 py-2.5 rounded-xl bg-[#DC2626] hover:bg-red-700 text-white font-bold text-sm shadow-xs transition">
+                Ya, Selesai &amp; Nilai
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function openQuickMenuModal() {
+      const ses = state.session;
+      const modal = document.getElementById('modal-root');
+      modal.innerHTML = `
+        <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+          <div class="bg-[#0F2942] px-6 py-4 text-white flex items-center justify-between">
+            <div>
+              <h3 class="text-base sm:text-lg font-bold">Pengaturan Peserta &amp; Bank Soal</h3>
+              <p class="text-xs text-slate-300 mt-0.5">Ubah identitas peserta, mode latihan, logo, atau ekspor/impor soal JSON.</p>
+            </div>
+            <button onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-200 transition" aria-label="Tutup">✕</button>
+          </div>
+          <div class="p-6 space-y-5 max-h-[82vh] overflow-y-auto custom-scroll">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Nama Peserta</label>
+                <input id="quick-name-input" type="text" value="${escapeHtml(state.participantName)}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Nomor Peserta</label>
+                <input id="quick-number-input" type="text" value="${escapeHtml(state.participantNumber)}" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <label class="flex items-center gap-2.5 cursor-pointer select-none">
+                <input id="quick-instant-input" type="checkbox" ${(ses ? ses.instantFeedback : state.instantFeedback) ? 'checked' : ''} class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500" />
+                <span class="text-sm font-semibold text-slate-700">Mode Latihan <span class="font-normal text-slate-500">(tampilkan pembahasan langsung saat menjawab)</span></span>
+              </label>
+              <label class="flex items-center gap-2.5 cursor-pointer select-none">
+                <input id="quick-shuffle-input" type="checkbox" ${state.shuffleQuestions ? 'checked' : ''} class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500" />
+                <span class="text-sm font-semibold text-slate-700">Acak Urutan Soal <span class="font-normal text-slate-500">(berlaku saat mulai ulang ujian)</span></span>
+              </label>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+              <input type="file" id="json-file-input" accept=".json" class="hidden" onchange="handleImportJSON(event)" />
+              <input type="file" id="logo-file-input" accept="image/*" class="hidden" onchange="handleLogoUpload(event)" />
+              <button onclick="exportBankJSON()" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition">Export JSON (${state.bankQuestions.length} Soal)</button>
+              <button onclick="triggerImportJSON()" class="px-3 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition">Import JSON</button>
+              <button onclick="triggerLogoUpload()" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Upload Logo</button>
+              ${state.customLogo ? `<button onclick="resetDefaultLogo()" class="px-2.5 py-2 text-xs text-red-600 font-semibold hover:underline">Reset Logo</button>` : ''}
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
+              <div class="flex items-center gap-2">
+                <button onclick="openHistoryModal()" class="px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition">Riwayat Skor</button>
+                <button onclick="startSession(false)" class="px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition">Reset Ujian Baru</button>
+              </div>
+              <button onclick="applyQuickSettings()" class="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs sm:text-sm font-bold transition">Simpan Perubahan</button>
+            </div>
+          </div>
+        </div>
+      `;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function applyQuickSettings() {
+      const nameVal = document.getElementById('quick-name-input')?.value?.trim() || 'Ahmad Fauzi';
+      const numVal = document.getElementById('quick-number-input')?.value?.trim() || 'UKP-B-2026-0412';
+      const instantVal = !!document.getElementById('quick-instant-input')?.checked;
+      const shuffleVal = !!document.getElementById('quick-shuffle-input')?.checked;
+
+      saveParticipant(nameVal, numVal);
+      state.instantFeedback = instantVal;
+      state.shuffleQuestions = shuffleVal;
+
+      if (state.session) {
+        state.session.participantName = nameVal;
+        state.session.participantNumber = numVal;
+        state.session.instantFeedback = instantVal;
+        saveActiveSession();
+      }
+      closeModal();
+      render();
+      showToast('Pengaturan peserta berhasil diperbarui.', 'success');
+    }
+
+    function openHistoryModal() {
+      const history = getHistory();
+      const modal = document.getElementById('modal-root');
+      modal.innerHTML = `
+        <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200">
+          <div class="bg-[#0F2942] px-6 py-4 text-white flex items-center justify-between">
+            <div>
+              <h3 class="text-base sm:text-lg font-bold">Riwayat Simulasi UKP Tingkat B</h3>
+              <p class="text-xs text-slate-300 mt-0.5">Rekam jejak hasil tryout tersimpan otomatis di browser Anda.</p>
+            </div>
+            <button onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-200 transition">✕</button>
+          </div>
+          <div class="p-6 max-h-[75vh] overflow-y-auto custom-scroll">
+            ${history.length === 0 ? `
+              <div class="text-center py-10 text-slate-500 text-sm">
+                Belum ada riwayat ujian tersimpan. Selesaikan simulasi untuk melihat riwayat skor Anda.
+              </div>
+            ` : `
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                  <thead>
+                    <tr class="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                      <th class="py-2.5 pr-3">Tanggal</th>
+                      <th class="py-2.5 pr-3">Peserta</th>
+                      <th class="py-2.5 pr-3 text-center">Benar</th>
+                      <th class="py-2.5 pr-3 text-center">Skor</th>
+                      <th class="py-2.5 pr-3 text-center">Durasi</th>
+                      <th class="py-2.5 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${history.map(h => `
+                      <tr>
+                        <td class="py-2.5 pr-3 text-slate-600 whitespace-nowrap">${new Date(h.submittedAt).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}</td>
+                        <td class="py-2.5 pr-3 font-semibold text-slate-800">${escapeHtml(h.participantName)}</td>
+                        <td class="py-2.5 pr-3 text-center text-slate-700">${h.correct}/${h.totalQuestions}</td>
+                        <td class="py-2.5 pr-3 text-center font-extrabold text-[#0F2942]">${h.score}</td>
+                        <td class="py-2.5 pr-3 text-center text-slate-600 tabular-nums">${formatTime(h.durationSeconds)}</td>
+                        <td class="py-2.5 text-right">
+                          <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${h.passed ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}">
+                            ${h.passed ? 'LULUS' : 'BELUM LULUS'}
+                          </span>
+                        </td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
+            <div class="mt-5 flex justify-end">
+              <button onclick="closeModal()" class="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs sm:text-sm transition">Tutup</button>
+            </div>
+          </div>
+        </div>
+      `;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    // ============================================================================
+    // NAVIGATION GRID BUTTONS (10 COLUMNS - POP-UP READY)
+    // ============================================================================
+    function renderQuestionNumberButtons(fromModal = false) {
+      const ses = state.session;
+      const clickFn = fromModal ? 'goToQuestionFromModal' : 'goToQuestion';
+      return ses.questions.map((q, idx) => {
+        const isCurrent = idx === ses.currentIndex;
+        const isAnswered = !!ses.answers[q.id];
+        const isFlagged = !!ses.flagged[q.id];
+
+        let cls = '';
+        if (isFlagged) {
+          cls = 'bg-[#F59E0B] text-slate-900 border-[#F59E0B] font-bold hover:bg-amber-500';
+        } else if (isAnswered) {
+          cls = 'bg-[#16A34A] text-white border-[#16A34A] font-bold hover:bg-emerald-700';
+        } else {
+          cls = 'bg-white text-slate-700 border-slate-200 font-medium hover:bg-slate-50 hover:border-slate-300';
+        }
+
+        if (isCurrent) {
+          if (!isAnswered && !isFlagged) {
+            cls = 'bg-white text-[#2563EB] border-2 border-[#2563EB] font-extrabold shadow-xs';
+          } else {
+            cls += ' ring-2 ring-[#2563EB] ring-offset-1';
+          }
+        }
+
+        return `
+          <button
+            onclick="${clickFn}(${idx})"
+            title="Soal No. ${idx + 1} (${escapeHtml(q.subject)})"
+            class="h-9 sm:h-10 w-full rounded-lg border text-xs sm:text-sm flex items-center justify-center transition ${cls}"
+          >
+            ${idx + 1}
+          </button>
+        `;
+      }).join('');
+    }
+
+    // ============================================================================
+    // EXAM VIEW RENDERER (FULL-WIDTH SPACIOUS LAYOUT WITH POP-UP NAVIGATION)
+    // ============================================================================
+    function renderExamView() {
+      const ses = state.session;
+      if (!ses) return;
+      const app = document.getElementById('app');
+      const q = ses.questions[ses.currentIndex];
+      const total = ses.questions.length;
+      const answeredCount = Object.keys(ses.answers).length;
+      const flaggedCount = Object.keys(ses.flagged).length;
+      const userAns = ses.answers[q.id];
+      const isFlagged = !!ses.flagged[q.id];
+      const showInstant = ses.instantFeedback && !!userAns;
+
+      app.innerHTML = `
+        ${renderMainHeader()}
+
+        <!-- Sub-Header: Info Peserta, Tombol Pop-Up Navigasi & Kotak Sisa Waktu -->
+        <div class="bg-white border-b border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="text-xs sm:text-sm text-slate-600 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+              <span>Peserta: <strong class="text-slate-900 font-bold">${escapeHtml(ses.participantName)}</strong></span>
+              <span class="text-slate-300">•</span>
+              <span>No. Peserta: <strong class="text-slate-900 font-bold">${escapeHtml(ses.participantNumber)}</strong></span>
+              <span class="text-slate-300">•</span>
+              <span>Mata Ujian: <strong class="text-slate-900 font-bold">${escapeHtml(q.subject)}</strong></span>
+              <button onclick="openQuickMenuModal()" class="ml-1 px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-slate-600 transition no-print">
+                ✎ Menu / Pengaturan
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button
+                onclick="openNavModal()"
+                class="px-3.5 py-2.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[#1D4ED8] font-bold text-xs sm:text-sm transition flex items-center gap-2 no-print"
+                title="Buka Pop-Up Navigasi 100 Soal (Pintasan: N)"
+              >
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                </svg>
+                <span>Navigasi Soal</span>
+                <span class="px-2 py-0.5 rounded-md bg-white text-[#0F2942] border border-blue-200 text-[11px] font-extrabold tabular-nums">
+                  ${answeredCount}/${total}
+                </span>
+                ${flaggedCount > 0 ? `<span class="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" title="${flaggedCount} soal ragu-ragu"></span>` : ''}
+              </button>
+
+              <div id="exam-timer-box" class="flex items-center gap-3 px-4 py-2 rounded-xl border bg-[#F8FAFC] text-[#0F2942] border-slate-200">
+                <svg class="w-5 h-5 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <div class="leading-tight">
+                  <div class="text-xs sm:text-sm font-extrabold tracking-tight tabular-nums">
+                    SISA WAKTU: <span id="exam-timer-display">${formatTime(ses.remainingSeconds)}</span>
+                  </div>
+                  <div class="text-[11px] text-slate-500 font-medium">
+                    Sisa Waktu (180 Menit)
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Main Content Area: Full-Width Centered Question Card -->
+        <main class="max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex-1">
+          <section class="bg-white rounded-2xl border border-[#E2E8F0] shadow-[0_2px_12px_rgba(15,23,42,0.05)] flex flex-col justify-between min-h-[520px] overflow-hidden">
+            <div>
+              <!-- Header Soal -->
+              <div class="px-5 sm:px-8 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+                <div class="flex flex-wrap items-center gap-2.5">
+                  <span class="text-xs sm:text-sm font-extrabold uppercase tracking-wide text-[#0F2942]">
+                    SOAL NO. ${ses.currentIndex + 1} DARI ${total}
+                  </span>
+                  <span class="px-3 py-1 rounded-md bg-slate-100 text-slate-600 text-xs font-semibold">
+                    Mata Ujian: ${escapeHtml(q.subject)}
+                  </span>
+                </div>
+
+                <button
+                  onclick="openSubmitModal()"
+                  class="px-3.5 py-1.5 rounded-lg bg-[#DC2626] hover:bg-red-700 text-white font-bold text-xs shadow-xs transition no-print"
+                >
+                  Selesai Ujian / Submit
+                </button>
+              </div>
+
+              <!-- Progress Bar Ringkas -->
+              <div class="w-full h-1 bg-slate-100">
+                <div class="h-full bg-[#2563EB] transition-all duration-300" style="width: ${Math.round((answeredCount / total) * 100)}%"></div>
+              </div>
+
+              <!-- Teks Soal & Pilihan Jawaban -->
+              <div class="p-5 sm:p-8 space-y-6">
+                <div class="text-slate-800 text-[15px] sm:text-[17px] leading-relaxed font-medium">
+                  ${escapeHtml(q.question)}
+                </div>
+
+                <div class="space-y-3.5">
+                  ${['A', 'B', 'C', 'D'].map(opt => {
+                    const isSelected = userAns === opt;
+                    const isCorrectOpt = q.correct_option === opt;
+                    let cardClass = 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50/80';
+                    let radioOuter = 'border-slate-400 bg-white';
+                    let radioInner = '';
+
+                    if (showInstant) {
+                      if (isCorrectOpt) {
+                        cardClass = 'border-emerald-500 bg-emerald-50/70';
+                        radioOuter = 'border-emerald-600 bg-white';
+                        radioInner = '<span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>';
+                      } else if (isSelected && !isCorrectOpt) {
+                        cardClass = 'border-red-500 bg-red-50/70';
+                        radioOuter = 'border-red-600 bg-white';
+                        radioInner = '<span class="w-2.5 h-2.5 rounded-full bg-red-600"></span>';
+                      }
+                    } else if (isSelected) {
+                      cardClass = 'border-[#3B82F6] bg-[#EFF6FF] shadow-[inset_0_0_0_1px_rgba(59,130,246,0.15)]';
+                      radioOuter = 'border-[#2563EB] bg-white';
+                      radioInner = '<span class="w-2.5 h-2.5 rounded-full bg-[#2563EB]"></span>';
+                    }
+
+                    return `
+                      <button
+                        onclick="selectAnswer('${opt}')"
+                        class="w-full text-left px-4 sm:px-5 py-3.5 sm:py-4 rounded-xl border transition flex items-start gap-3.5 ${cardClass}"
+                      >
+                        <span class="w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${radioOuter}">
+                          ${radioInner}
+                        </span>
+                        <span class="text-sm sm:text-[15px] text-slate-800 leading-relaxed">
+                          <strong class="font-semibold mr-1">${opt}.</strong> ${escapeHtml(q.options[opt])}
+                        </span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+
+                ${showInstant ? `
+                  <div class="p-4 rounded-xl border ${userAns === q.correct_option ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}">
+                    <div class="font-bold text-sm ${userAns === q.correct_option ? 'text-emerald-800' : 'text-red-800'} mb-1">
+                      ${userAns === q.correct_option ? '✓ Jawaban Anda Benar!' : `✗ Jawaban Kurang Tepat (Kunci: ${q.correct_option})`}
+                    </div>
+                    <p class="text-sm text-slate-700 leading-relaxed">${escapeHtml(q.explanation)}</p>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- Footer Tombol Navigasi Soal -->
+            <div class="px-5 sm:px-8 py-4 bg-slate-50/60 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <button
+                onclick="goToQuestion(${ses.currentIndex - 1})"
+                ${ses.currentIndex === 0 ? 'disabled' : ''}
+                class="px-4 py-2.5 rounded-lg bg-[#64748B] hover:bg-slate-600 text-white font-semibold text-sm disabled:opacity-40 transition flex items-center gap-1.5"
+              >
+                <span>← Sebelumnya</span>
+              </button>
+
+              <div class="flex flex-wrap items-center gap-2.5">
+                <button
+                  onclick="openNavModal()"
+                  class="px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-sm transition flex items-center gap-1.5"
+                >
+                  <span>☰ Daftar Soal</span>
+                </button>
+
+                <button
+                  onclick="toggleFlagCurrent()"
+                  class="px-4 py-2.5 rounded-lg text-sm font-semibold border transition flex items-center gap-2 ${isFlagged ? 'bg-amber-100 border-amber-400 text-amber-900' : 'bg-[#FEFCE8] border-amber-300 text-amber-800 hover:bg-amber-100'}"
+                >
+                  <span class="w-4 h-4 rounded border flex items-center justify-center text-[11px] font-bold ${isFlagged ? 'bg-amber-500 border-amber-600 text-white' : 'bg-white border-amber-400'}">
+                    ${isFlagged ? '✓' : ''}
+                  </span>
+                  <span>Ragu-Ragu</span>
+                </button>
+
+                ${ses.currentIndex < total - 1 ? `
+                  <button
+                    onclick="goToQuestion(${ses.currentIndex + 1})"
+                    class="px-5 py-2.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white font-semibold text-sm shadow-xs transition flex items-center gap-1.5"
+                  >
+                    <span>Selanjutnya →</span>
+                  </button>
+                ` : `
+                  <button
+                    onclick="openSubmitModal()"
+                    class="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-xs transition"
+                  >
+                    Selesai &amp; Submit ✓
+                  </button>
+                `}
+              </div>
+            </div>
+          </section>
+        </main>
+      `;
+
+      updateTimerDOM();
+    }
+
+    // ============================================================================
+    // RESULT & REVIEW VIEW RENDERER
+    // ============================================================================
+    function setReviewFilter(filter) {
+      state.reviewFilter = filter;
+      render();
+    }
+
+    function setReviewSubject(subj) {
+      state.reviewSubject = subj;
+      render();
+    }
+
+    function renderResultView() {
+      const res = state.lastResult;
+      if (!res) {
+        startSession(true);
+        return;
+      }
+
+      const app = document.getElementById('app');
+      const subjects = ['ALL', ...res.subjectBreakdown.map(s => s.subject)];
+      const filteredDetails = res.details.filter(d => {
+        if (state.reviewSubject !== 'ALL' && d.subject !== state.reviewSubject) return false;
+        if (state.reviewFilter === 'correct') return d.isCorrect;
+        if (state.reviewFilter === 'wrong') return d.userAnswer !== null && !d.isCorrect;
+        if (state.reviewFilter === 'empty') return d.userAnswer === null;
+        if (state.reviewFilter === 'flagged') return d.isFlagged;
+        return true;
+      });
+
+      const weakSubjects = res.subjectBreakdown.filter(s => s.accuracy < 65);
+
+      app.innerHTML = `
+        ${renderMainHeader()}
+
+        <main class="max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+          <!-- Top Action Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-3 no-print">
+            <div>
+              <h2 class="text-xl font-extrabold text-[#0F2942]">Hasil &amp; Pembahasan Simulasi UKP Tingkat B</h2>
+              <p class="text-xs sm:text-sm text-slate-500">
+                Peserta: <strong>${escapeHtml(res.participantName)}</strong> (${escapeHtml(res.participantNumber)}) • Selesai pada ${new Date(res.submittedAt).toLocaleString('id-ID')}
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="window.print()" class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition">
+                🖨 Cetak / Simpan PDF
+              </button>
+              <button onclick="openHistoryModal()" class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition">
+                Riwayat Skor
+              </button>
+              <button onclick="startSession(false)" class="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-xs transition">
+                Mulai Simulasi Baru
+              </button>
+            </div>
+          </div>
+
+          <!-- Score Summary Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex items-center justify-between">
+              <div>
+                <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Skor Akhir</div>
+                <div class="text-3xl sm:text-4xl font-black text-[#0F2942] mt-1">${res.score}</div>
+                <div class="text-xs text-slate-500 mt-1">Passing Grade: ${res.passingGrade}</div>
+              </div>
+              <span class="px-3 py-1.5 rounded-full text-xs font-extrabold ${res.passed ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}">
+                ${res.passed ? 'LULUS' : 'BELUM LULUS'}
+              </span>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Jawaban Benar</div>
+              <div class="text-3xl font-black text-emerald-600 mt-1">${res.correct} <span class="text-base font-semibold text-slate-400">/ ${res.totalQuestions}</span></div>
+              <div class="text-xs text-slate-500 mt-1">Akurasi keseluruhan ${res.score}%</div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Salah &amp; Kosong</div>
+              <div class="text-3xl font-black text-red-600 mt-1">${res.wrong} <span class="text-base font-semibold text-slate-400">Salah • ${res.empty} Kosong</span></div>
+              <div class="text-xs text-slate-500 mt-1">Perlu evaluasi pembahasan di bawah</div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Waktu Pengerjaan</div>
+              <div class="text-3xl font-black text-[#0F2942] mt-1 tabular-nums">${formatTime(res.durationSeconds)}</div>
+              <div class="text-xs text-slate-500 mt-1">Dari batas waktu 03:00:00</div>
+            </div>
+          </div>
+
+          <!-- Per-Subject Breakdown -->
+          <section class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs print-break-avoid">
+            <h3 class="text-base font-extrabold text-[#0F2942] mb-4">Analisis Akurasi per Mata Ujian (8 Mata Ujian Tingkat B)</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              ${res.subjectBreakdown.map(s => {
+                const barColor = s.accuracy >= 75 ? 'bg-emerald-500' : s.accuracy >= 50 ? 'bg-amber-500' : 'bg-red-500';
+                return `
+                  <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div class="flex items-center justify-between text-xs sm:text-sm mb-1.5">
+                      <span class="font-bold text-slate-800">${escapeHtml(s.subject)}</span>
+                      <span class="font-bold text-slate-700">${s.correct}/${s.total} (${s.accuracy}%)</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                      <div class="h-full ${barColor} rounded-full transition-all" style="width: ${s.accuracy}%"></div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            ${weakSubjects.length > 0 ? `
+              <div class="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900">
+                <strong>Rekomendasi Pendalaman:</strong> Fokuskan belajar pada materi <strong>${weakSubjects.map(w => escapeHtml(w.subject)).join(', ')}</strong> (akurasi di bawah 65%).
+              </div>
+            ` : `
+              <div class="mt-4 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900">
+                <strong>Sangat Baik!</strong> Seluruh mata ujian telah mencapai akurasi minimal 65%. Pertahankan ketelitian Anda!
+              </div>
+            `}
+          </section>
+
+          <!-- Detailed Question Review -->
+          <section class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-5">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4 no-print">
+              <h3 class="text-base font-extrabold text-[#0F2942]">Review &amp; Pembahasan Lengkap (${filteredDetails.length} Soal)</h3>
+              <div class="flex flex-wrap items-center gap-2">
+                ${[
+                  { id: 'all', label: `Semua (${res.totalQuestions})` },
+                  { id: 'correct', label: `Benar (${res.correct})` },
+                  { id: 'wrong', label: `Salah (${res.wrong})` },
+                  { id: 'empty', label: `Kosong (${res.empty})` }
+                ].map(f => `
+                  <button
+                    onclick="setReviewFilter('${f.id}')"
+                    class="px-3 py-1.5 rounded-lg text-xs font-bold border transition ${state.reviewFilter === f.id ? 'bg-[#0F2942] text-white border-[#0F2942]' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}"
+                  >
+                    ${f.label}
+                  </button>
+                `).join('')}
+
+                <select
+                  onchange="setReviewSubject(this.value)"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  ${subjects.map(s => `<option value="${escapeHtml(s)}" ${state.reviewSubject === s ? 'selected' : ''}>${s === 'ALL' ? 'Semua Mata Ujian' : escapeHtml(s)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+
+            <div class="space-y-4">
+              ${filteredDetails.length === 0 ? `
+                <div class="text-center py-8 text-sm text-slate-500">Tidak ada soal pada filter ini.</div>
+              ` : filteredDetails.map(d => {
+                const statusBadge = d.isCorrect
+                  ? '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">BENAR</span>'
+                  : d.userAnswer === null
+                    ? '<span class="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold">TIDAK DIJAWAB</span>'
+                    : '<span class="px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-bold">SALAH</span>';
+
+                return `
+                  <article class="p-4 sm:p-5 rounded-xl border border-slate-200 bg-slate-50/40 space-y-3 print-break-avoid">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex items-center gap-2">
+                        <span class="text-xs font-extrabold text-[#0F2942]">SOAL #${d.number}</span>
+                        <span class="px-2 py-0.5 rounded bg-slate-200/80 text-slate-700 text-[11px] font-semibold">${escapeHtml(d.subject)}</span>
+                      </div>
+                      ${statusBadge}
+                    </div>
+                    <p class="text-sm sm:text-[15px] font-medium text-slate-800 leading-relaxed">${escapeHtml(d.question)}</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs sm:text-sm">
+                      ${['A', 'B', 'C', 'D'].map(opt => {
+                        const isKey = opt === d.correct_option;
+                        const isUser = opt === d.userAnswer;
+                        let cls = 'bg-white border-slate-200 text-slate-700';
+                        if (isKey) cls = 'bg-emerald-50 border-emerald-400 text-emerald-900 font-semibold';
+                        else if (isUser && !isKey) cls = 'bg-red-50 border-red-400 text-red-900 font-semibold';
+                        return `
+                          <div class="px-3 py-2 rounded-lg border ${cls}">
+                            <strong>${opt}.</strong> ${escapeHtml(d.options[opt])}
+                            ${isKey ? ' <span class="text-emerald-700 font-bold">(Kunci)</span>' : ''}
+                            ${isUser && !isKey ? ' <span class="text-red-700 font-bold">(Jawaban Anda)</span>' : ''}
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                    <div class="p-3.5 rounded-lg bg-blue-50/70 border border-blue-200/80 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                      <strong class="text-[#0F2942]">Pembahasan:</strong> ${escapeHtml(d.explanation)}
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        </main>
+      `;
+    }
+
+    // ============================================================================
+    // MASTER RENDER & KEYBOARD SHORTCUTS
+    // ============================================================================
+    function render() {
+      if (state.view === 'result') {
+        renderResultView();
+      } else {
+        renderExamView();
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (state.view !== 'exam' || !state.session) return;
+      const modalOpen = !document.getElementById('modal-root').classList.contains('hidden');
+      if (modalOpen) {
+        if (e.key === 'Escape') closeModal();
+        return;
+      }
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+      if (e.key === 'ArrowRight') {
+        goToQuestion(state.session.currentIndex + 1);
+      } else if (e.key === 'ArrowLeft') {
+        goToQuestion(state.session.currentIndex - 1);
+      } else if (['a', 'b', 'c', 'd'].includes(e.key.toLowerCase())) {
+        selectAnswer(e.key.toUpperCase());
+      } else if (e.key.toLowerCase() === 'r') {
+        toggleFlagCurrent();
+      } else if (e.key.toLowerCase() === 'n') {
+        openNavModal();
+      }
+    });
+
+    // ============================================================================
+    // INITIALIZATION ON WINDOW LOAD
+    // ============================================================================
+    window.onload = function () {
+      const saved = getSavedSession();
+      if (saved && Array.isArray(saved.questions) && saved.questions.length > 0 && saved.remainingSeconds > 0) {
+        state.session = saved;
+        state.view = 'exam';
+        startTimer();
+        render();
+      } else {
+        startSession(true);
+      }
+    };
+  </script>
+</body>
+</html>
